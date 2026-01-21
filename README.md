@@ -19,7 +19,7 @@ A powerful, sleek Terminal User Interface (TUI) to track your accomplishments, i
 - **Impact Analytics**: Visualize your contribution distribution (HIGH, BUGFIX, DONE, etc.).
 - **Fast Editing**: Quick edit and delete functionality directly from the list.
 - **Tagging System**: Categorize your wins with comma-separated tags.
-- **Flexible Dates**: Manual date entry or quick "Now" shortcut.
+- **Flexible Dates**: Manual date entry or auto.
 
 ---
 
