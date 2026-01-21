@@ -413,11 +413,11 @@ fn run_app<B: Backend>(
 fn ui(f: &mut Frame, app: &mut App) {
     let theme = app.theme_colors();
     let add_title = if app.editing_id.is_some() {
-        "[2] Editar"
+        "[2] Edit"
     } else {
-        "[2] Adicionar"
+        "[2] Add"
     };
-    let titles = vec!["[1] Listagem", add_title, "[3] Estatísticas", "[4] Config."];
+    let titles = vec!["[1] List", add_title, "[3] Stats", "[4] Settings"];
     let size = f.size();
     let chunks = Layout::default()
         .direction(Direction::Vertical)
@@ -463,44 +463,44 @@ fn ui(f: &mut Frame, app: &mut App) {
 
     // Footer Legend
     let mut footer_text = vec![
-        "(q) Sair".into(),
+        "(q) Quit".into(),
         " | ".into(),
-        "(1-4) Abas".bold().fg(theme.primary),
+        "(1-4) Tabs".bold().fg(theme.primary),
     ];
 
     match app.tab {
         AppTab::List => {
             footer_text.extend_from_slice(&[
                 " | ".into(),
-                "(↑/↓) Navegar".into(),
+                "(↑/↓) Navigate".into(),
                 " | ".into(),
-                "(e) Editar".bold().fg(theme.secondary),
+                "(e) Edit".bold().fg(theme.secondary),
                 " | ".into(),
-                "(x) Remover".bold().fg(Color::Red),
+                "(x) Remove".bold().fg(Color::Red),
             ]);
         }
         AppTab::Add => match app.input_mode {
             InputMode::Normal => {
                 footer_text.extend_from_slice(&[
                     " | ".into(),
-                    "(i) Inserir/Editar".bold().fg(theme.highlight),
+                    "(i) Insert/Edit".bold().fg(theme.highlight),
                 ]);
             }
             InputMode::Editing => {
                 footer_text.extend_from_slice(&[
                     " | ".into(),
-                    "(Esc) Parar".into(),
+                    "(Esc) Stop".into(),
                     " | ".into(),
-                    "(Enter) Próximo/Salvar".bold().fg(theme.primary),
+                    "(Enter) Next/Save".bold().fg(theme.primary),
                 ]);
             }
         },
         AppTab::Settings => {
             footer_text.extend_from_slice(&[
                 " | ".into(),
-                "(↑/↓) Navegar".into(),
+                "(↑/↓) Navigate".into(),
                 " | ".into(),
-                "(Enter) Selecionar Tema".bold().fg(theme.highlight),
+                "(Enter) Select Theme".bold().fg(theme.highlight),
             ]);
         }
         _ => {}
@@ -513,7 +513,7 @@ fn ui(f: &mut Frame, app: &mut App) {
 
 fn draw_list(f: &mut Frame, app: &mut App, area: Rect) {
     let theme = app.theme_colors();
-    let header_cells = ["Data/Hora", "Categoria", "Conquista / Atividade", "Ação Tomada", "Resultado / Impacto", "Métricas / Dados", "Habilidades Demonstradas"]
+    let header_cells = ["Date/Time", "Category", "Conquest / Activity", "Action Taken", "Result / Impact", "Metrics / Data", "Skills Demonstrated"]
         .iter()
         .map(|h| Cell::from(*h).style(Style::default().fg(theme.primary)));
     let header = Row::new(header_cells)
@@ -553,7 +553,7 @@ fn draw_list(f: &mut Frame, app: &mut App, area: Rect) {
         Block::default()
             .borders(Borders::ALL)
             .border_style(Style::default().fg(theme.border))
-            .title(" Suas Conquistas "),
+            .title(" Your Accomplishments "),
     )
     .highlight_style(Style::default().add_modifier(Modifier::REVERSED))
     .highlight_symbol(">> ");
@@ -598,9 +598,9 @@ fn draw_add(f: &mut Frame, app: &App, area: Rect) {
         .split(area);
 
     let input_title = if app.editing_id.is_some() {
-        " Editando Conquista / Atividade "
+        " Editing Conquest / Activity "
     } else {
-        " O que você realizou? "
+        " What did you accomplish? "
     };
     let conquest = Paragraph::new(app.conquest_input.as_str())
         .style(match (app.input_mode.clone(), app.editing_field) {
@@ -615,7 +615,7 @@ fn draw_add(f: &mut Frame, app: &App, area: Rect) {
             (InputMode::Editing, 1) => Style::default().fg(theme.highlight),
             _ => Style::default(),
         })
-        .block(Block::default().borders(Borders::ALL).title(" Categoria "));
+        .block(Block::default().borders(Borders::ALL).title(" Category "));
     f.render_widget(category, chunks[1]);
 
     let action = Paragraph::new(app.action_taken_input.as_str())
@@ -623,7 +623,7 @@ fn draw_add(f: &mut Frame, app: &App, area: Rect) {
             (InputMode::Editing, 2) => Style::default().fg(theme.highlight),
             _ => Style::default(),
         })
-        .block(Block::default().borders(Borders::ALL).title(" Ação Tomada "));
+        .block(Block::default().borders(Borders::ALL).title(" Action Taken "));
     f.render_widget(action, chunks[2]);
 
     let result = Paragraph::new(app.result_impact_input.as_str())
@@ -631,7 +631,7 @@ fn draw_add(f: &mut Frame, app: &App, area: Rect) {
             (InputMode::Editing, 3) => Style::default().fg(theme.highlight),
             _ => Style::default(),
         })
-        .block(Block::default().borders(Borders::ALL).title(" Resultado / Impacto "));
+        .block(Block::default().borders(Borders::ALL).title(" Result / Impact "));
     f.render_widget(result, chunks[3]);
 
     let metrics = Paragraph::new(app.metrics_input.as_str())
@@ -639,7 +639,7 @@ fn draw_add(f: &mut Frame, app: &App, area: Rect) {
             (InputMode::Editing, 4) => Style::default().fg(theme.highlight),
             _ => Style::default(),
         })
-        .block(Block::default().borders(Borders::ALL).title(" Métricas / Dados "));
+        .block(Block::default().borders(Borders::ALL).title(" Metrics / Data "));
     f.render_widget(metrics, chunks[4]);
 
     let skills = Paragraph::new(app.skills_input.as_str())
@@ -650,7 +650,7 @@ fn draw_add(f: &mut Frame, app: &App, area: Rect) {
         .block(
             Block::default()
                 .borders(Borders::ALL)
-                .title(" Habilidades Demonstradas (vírgula) "),
+                .title(" Skills Demonstrated (comma) "),
         );
     f.render_widget(skills, chunks[5]);
 
@@ -662,7 +662,7 @@ fn draw_add(f: &mut Frame, app: &App, area: Rect) {
         .block(
             Block::default()
                 .borders(Borders::ALL)
-                .title(" Data e Hora (DD/MM/AAAA HH:MM) "),
+                .title(" Date and Time (DD/MM/YYYY HH:MM) "),
         );
     f.render_widget(date, chunks[6]);
 
@@ -711,7 +711,7 @@ fn draw_stats(f: &mut Frame, app: &App, area: Rect) {
 
     let mut stats_text = vec![
         ratatui::text::Line::from(vec![
-            "Total de Atividades: ".into(),
+            "Total Accomplishments: ".into(),
             app.entries.len().to_string().bold().cyan(),
         ]),
         ratatui::text::Line::from(""),
@@ -731,7 +731,7 @@ fn draw_stats(f: &mut Frame, app: &App, area: Rect) {
         Block::default()
             .borders(Borders::ALL)
             .border_style(Style::default().fg(theme.border))
-            .title(" Estatísticas de Impacto "),
+            .title(" Impact Statistics "),
     );
     f.render_widget(p, area);
 
@@ -775,7 +775,7 @@ fn draw_settings(f: &mut Frame, app: &App, area: Rect) {
             Block::default()
                 .borders(Borders::ALL)
                 .border_style(Style::default().fg(theme.border))
-                .title(" Temas Disponíveis "),
+                .title(" Available Themes "),
         )
         .style(Style::default().fg(theme.tab_text));
 
