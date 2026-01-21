@@ -11,16 +11,57 @@ pub fn init_db() -> Result<Connection> {
     let path = get_db_path();
     let conn = Connection::open(path)?;
 
-    conn.execute(
-        "CREATE TABLE IF NOT EXISTS entries (
-            id INTEGER PRIMARY KEY,
-            timestamp TEXT NOT NULL,
-            content TEXT NOT NULL,
-            importance TEXT NOT NULL,
-            tags TEXT NOT NULL
-        )",
-        [],
-    )?;
+    // Check if we need migration
+    let needs_migration = {
+        let mut stmt = conn.prepare("PRAGMA table_info(entries)")?;
+        let columns: Vec<String> = stmt.query_map([], |row| row.get(1))?
+            .collect::<Result<Vec<String>>>()?;
+        !columns.is_empty() && !columns.contains(&"conquest_activity".to_string())
+    };
+
+    if needs_migration {
+        // Backup old table
+        conn.execute("ALTER TABLE entries RENAME TO entries_old", [])?;
+        
+        // Create new table
+        conn.execute(
+            "CREATE TABLE entries (
+                id INTEGER PRIMARY KEY,
+                timestamp TEXT NOT NULL,
+                category TEXT NOT NULL,
+                conquest_activity TEXT NOT NULL,
+                action_taken TEXT NOT NULL,
+                result_impact TEXT NOT NULL,
+                metrics_data TEXT NOT NULL,
+                skills_demonstrated TEXT NOT NULL
+            )",
+            [],
+        )?;
+
+        // Migrate data
+        conn.execute(
+            "INSERT INTO entries (id, timestamp, category, conquest_activity, action_taken, result_impact, metrics_data, skills_demonstrated)
+             SELECT id, timestamp, '', content, '', '', importance, tags FROM entries_old",
+            [],
+        )?;
+
+        // Clean up
+        conn.execute("DROP TABLE entries_old", [])?;
+    } else {
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS entries (
+                id INTEGER PRIMARY KEY,
+                timestamp TEXT NOT NULL,
+                category TEXT NOT NULL,
+                conquest_activity TEXT NOT NULL,
+                action_taken TEXT NOT NULL,
+                result_impact TEXT NOT NULL,
+                metrics_data TEXT NOT NULL,
+                skills_demonstrated TEXT NOT NULL
+            )",
+            [],
+        )?;
+    }
 
     conn.execute(
         "CREATE TABLE IF NOT EXISTS settings (
@@ -35,12 +76,16 @@ pub fn init_db() -> Result<Connection> {
 
 pub fn save_entry(conn: &Connection, entry: &BragEntry) -> Result<()> {
     conn.execute(
-        "INSERT INTO entries (timestamp, content, importance, tags) VALUES (?1, ?2, ?3, ?4)",
+        "INSERT INTO entries (timestamp, category, conquest_activity, action_taken, result_impact, metrics_data, skills_demonstrated) 
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
         params![
             entry.timestamp.to_rfc3339(),
-            entry.content,
-            entry.importance,
-            entry.tags.join(",")
+            entry.category,
+            entry.conquest_activity,
+            entry.action_taken,
+            entry.result_impact,
+            entry.metrics_data,
+            entry.skills_demonstrated.join(",")
         ],
     )?;
     Ok(())
@@ -48,12 +93,15 @@ pub fn save_entry(conn: &Connection, entry: &BragEntry) -> Result<()> {
 
 pub fn update_entry(conn: &Connection, entry: &BragEntry) -> Result<()> {
     conn.execute(
-        "UPDATE entries SET content = ?1, importance = ?2, tags = ?3, timestamp = ?4 WHERE id = ?5",
+        "UPDATE entries SET timestamp = ?1, category = ?2, conquest_activity = ?3, action_taken = ?4, result_impact = ?5, metrics_data = ?6, skills_demonstrated = ?7 WHERE id = ?8",
         params![
-            entry.content,
-            entry.importance,
-            entry.tags.join(","),
             entry.timestamp.to_rfc3339(),
+            entry.category,
+            entry.conquest_activity,
+            entry.action_taken,
+            entry.result_impact,
+            entry.metrics_data,
+            entry.skills_demonstrated.join(","),
             entry.id as i64
         ],
     )?;
@@ -86,7 +134,8 @@ pub fn load_theme(conn: &Connection) -> Result<AppTheme> {
 
 pub fn load_entries(conn: &Connection) -> Result<Vec<BragEntry>> {
     let mut stmt = conn.prepare(
-        "SELECT id, timestamp, content, importance, tags FROM entries ORDER BY timestamp DESC",
+        "SELECT id, timestamp, category, conquest_activity, action_taken, result_impact, metrics_data, skills_demonstrated 
+         FROM entries ORDER BY timestamp DESC",
     )?;
     let entries = stmt.query_map([], |row| {
         let ts_str: String = row.get(1)?;
@@ -94,19 +143,22 @@ pub fn load_entries(conn: &Connection) -> Result<Vec<BragEntry>> {
             .map(|dt| dt.with_timezone(&Local))
             .unwrap_or_else(|_| Local::now());
 
-        let tags_str: String = row.get(4)?;
-        let tags = if tags_str.is_empty() {
+        let skills_str: String = row.get(7)?;
+        let skills_demonstrated = if skills_str.is_empty() {
             vec![]
         } else {
-            tags_str.split(',').map(|s| s.to_string()).collect()
+            skills_str.split(',').map(|s| s.to_string()).collect()
         };
 
         Ok(BragEntry {
             id: row.get::<_, i64>(0)? as usize,
             timestamp,
-            content: row.get(2)?,
-            importance: row.get(3)?,
-            tags,
+            category: row.get(2)?,
+            conquest_activity: row.get(3)?,
+            action_taken: row.get(4)?,
+            result_impact: row.get(5)?,
+            metrics_data: row.get(6)?,
+            skills_demonstrated,
         })
     })?;
 

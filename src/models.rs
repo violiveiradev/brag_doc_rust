@@ -36,9 +36,12 @@ impl AppTheme {
 pub struct BragEntry {
     pub id: usize,
     pub timestamp: DateTime<Local>,
-    pub content: String,
-    pub importance: String,
-    pub tags: Vec<String>,
+    pub category: String,
+    pub conquest_activity: String,
+    pub action_taken: String,
+    pub result_impact: String,
+    pub metrics_data: String,
+    pub skills_demonstrated: Vec<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Default)]

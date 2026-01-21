@@ -40,11 +40,14 @@ enum AppTab {
 struct App {
     entries: Vec<BragEntry>,
     tab: AppTab,
-    input: String,
+    conquest_input: String,
     input_mode: InputMode,
-    importance_input: String,
-    tags_input: String,
-    editing_field: usize, // 0: content, 1: tags, 2: importance, 3: date
+    category_input: String,
+    action_taken_input: String,
+    result_impact_input: String,
+    metrics_input: String,
+    skills_input: String,
+    editing_field: usize, // 0: conquest, 1: category, 2: action, 3: result, 4: metrics, 5: skills, 6: date
     table_state: TableState,
     editing_id: Option<usize>,
     date_input: String,
@@ -61,10 +64,13 @@ impl App {
         App {
             entries,
             tab: AppTab::List,
-            input: String::new(),
+            conquest_input: String::new(),
             input_mode: InputMode::Normal,
-            importance_input: String::new(),
-            tags_input: String::new(),
+            category_input: String::new(),
+            action_taken_input: String::new(),
+            result_impact_input: String::new(),
+            metrics_input: String::new(),
+            skills_input: String::new(),
             editing_field: 0,
             table_state,
             editing_id: None,
@@ -221,9 +227,12 @@ fn run_app<B: Backend>(
                     KeyCode::Char('2') => {
                         app.tab = AppTab::Add;
                         app.editing_id = None;
-                        app.input.clear();
-                        app.tags_input.clear();
-                        app.importance_input.clear();
+                        app.conquest_input.clear();
+                        app.category_input.clear();
+                        app.action_taken_input.clear();
+                        app.result_impact_input.clear();
+                        app.metrics_input.clear();
+                        app.skills_input.clear();
                         app.date_input = Local::now().format("%d/%m/%Y %H:%M").to_string();
                         app.editing_field = 0;
                     }
@@ -245,11 +254,14 @@ fn run_app<B: Backend>(
                     KeyCode::Char('e') if matches!(app.tab, AppTab::List) => {
                         if let Some(index) = app.table_state.selected() {
                             if let Some(entry) = app.entries.get(index) {
-                                app.input = entry.content.clone();
-                                app.tags_input = entry.tags.join(",");
+                                app.conquest_input = entry.conquest_activity.clone();
+                                app.category_input = entry.category.clone();
+                                app.action_taken_input = entry.action_taken.clone();
+                                app.result_impact_input = entry.result_impact.clone();
+                                app.metrics_input = entry.metrics_data.clone();
+                                app.skills_input = entry.skills_demonstrated.join(",");
                                 app.date_input =
                                     entry.timestamp.format("%d/%m/%Y %H:%M").to_string();
-                                app.importance_input = entry.importance.clone();
                                 app.editing_id = Some(entry.id);
                                 app.editing_field = 0;
                                 app.tab = AppTab::Add;
@@ -297,18 +309,14 @@ fn run_app<B: Backend>(
                 },
                 InputMode::Editing => match key.code {
                     KeyCode::Enter => {
-                        if app.editing_field == 0 {
-                            app.editing_field = 1;
-                        } else if app.editing_field == 1 {
-                            app.editing_field = 2;
-                        } else if app.editing_field == 2 {
-                            app.editing_field = 3;
+                        if app.editing_field < 6 {
+                            app.editing_field += 1;
                         } else {
                             // Save entry
-                            let tags = if app.tags_input.is_empty() {
+                            let skills = if app.skills_input.is_empty() {
                                 vec![]
                             } else {
-                                app.tags_input
+                                app.skills_input
                                     .split(',')
                                     .map(|s| s.trim().to_string())
                                     .collect()
@@ -326,30 +334,30 @@ fn run_app<B: Backend>(
                                 .unwrap_or_else(|_| Local::now())
                             };
 
-                            if let Some(id) = app.editing_id {
-                                let updated_entry = BragEntry {
-                                    id,
-                                    timestamp,
-                                    content: app.input.drain(..).collect(),
-                                    importance: app.importance_input.trim().to_uppercase(),
-                                    tags,
-                                };
-                                update_entry(conn, &updated_entry).ok();
+                            let entry_data = BragEntry {
+                                id: app.editing_id.unwrap_or(0),
+                                timestamp,
+                                category: app.category_input.trim().to_string(),
+                                conquest_activity: app.conquest_input.drain(..).collect(),
+                                action_taken: app.action_taken_input.drain(..).collect(),
+                                result_impact: app.result_impact_input.drain(..).collect(),
+                                metrics_data: app.metrics_input.trim().to_uppercase(),
+                                skills_demonstrated: skills,
+                            };
+
+                            if app.editing_id.is_some() {
+                                update_entry(conn, &entry_data).ok();
                                 app.editing_id = None;
                             } else {
-                                let new_entry = BragEntry {
-                                    id: 0,
-                                    timestamp,
-                                    content: app.input.drain(..).collect(),
-                                    importance: app.importance_input.trim().to_uppercase(),
-                                    tags,
-                                };
-                                save_entry(conn, &new_entry).ok();
+                                save_entry(conn, &entry_data).ok();
                             }
 
                             app.entries = load_entries(conn).unwrap_or_default();
-                            app.tags_input.clear();
-                            app.importance_input.clear();
+                            app.category_input.clear();
+                            app.action_taken_input.clear();
+                            app.result_impact_input.clear();
+                            app.metrics_input.clear();
+                            app.skills_input.clear();
                             app.date_input = Local::now().format("%d/%m/%Y %H:%M").to_string();
                             app.editing_field = 0;
                             app.input_mode = InputMode::Normal;
@@ -357,37 +365,42 @@ fn run_app<B: Backend>(
                         }
                     }
                     KeyCode::Char(c) => {
-                        if app.editing_field == 0 {
-                            app.input.push(c);
-                        } else if app.editing_field == 1 {
-                            app.tags_input.push(c);
-                        } else if app.editing_field == 2 {
-                            app.importance_input.push(c);
-                        } else {
-                            if c == 'n' || c == 'N' {
-                                app.date_input = Local::now().format("%d/%m/%Y %H:%M").to_string();
-                            } else {
-                                app.date_input.push(c);
+                        match app.editing_field {
+                            0 => app.conquest_input.push(c),
+                            1 => app.category_input.push(c),
+                            2 => app.action_taken_input.push(c),
+                            3 => app.result_impact_input.push(c),
+                            4 => app.metrics_input.push(c),
+                            5 => app.skills_input.push(c),
+                            _ => {
+                                if c == 'n' || c == 'N' {
+                                    app.date_input = Local::now().format("%d/%m/%Y %H:%M").to_string();
+                                } else {
+                                    app.date_input.push(c);
+                                }
                             }
                         }
                     }
                     KeyCode::Backspace => {
-                        if app.editing_field == 0 {
-                            app.input.pop();
-                        } else if app.editing_field == 1 {
-                            app.tags_input.pop();
-                        } else if app.editing_field == 2 {
-                            app.importance_input.pop();
-                        } else {
-                            app.date_input.pop();
+                        match app.editing_field {
+                            0 => { app.conquest_input.pop(); }
+                            1 => { app.category_input.pop(); }
+                            2 => { app.action_taken_input.pop(); }
+                            3 => { app.result_impact_input.pop(); }
+                            4 => { app.metrics_input.pop(); }
+                            5 => { app.skills_input.pop(); }
+                            _ => { app.date_input.pop(); }
                         }
                     }
                     KeyCode::Esc => {
                         app.input_mode = InputMode::Normal;
                         app.editing_id = None;
-                        app.input.clear();
-                        app.tags_input.clear();
-                        app.importance_input.clear();
+                        app.conquest_input.clear();
+                        app.category_input.clear();
+                        app.action_taken_input.clear();
+                        app.result_impact_input.clear();
+                        app.metrics_input.clear();
+                        app.skills_input.clear();
                         app.date_input = Local::now().format("%d/%m/%Y %H:%M").to_string();
                     }
                     _ => {}
@@ -500,7 +513,7 @@ fn ui(f: &mut Frame, app: &mut App) {
 
 fn draw_list(f: &mut Frame, app: &mut App, area: Rect) {
     let theme = app.theme_colors();
-    let header_cells = ["Data/Hora", "Atividade", "Imp.", "Tags"]
+    let header_cells = ["Data/Hora", "Categoria", "Conquista / Atividade", "Ação Tomada", "Resultado / Impacto", "Métricas / Dados", "Habilidades Demonstradas"]
         .iter()
         .map(|h| Cell::from(*h).style(Style::default().fg(theme.primary)));
     let header = Row::new(header_cells)
@@ -509,13 +522,16 @@ fn draw_list(f: &mut Frame, app: &mut App, area: Rect) {
         .bottom_margin(1);
 
     let rows = app.entries.iter().map(|item| {
-        let height = item.content.chars().count() / (area.width as usize / 2) + 1;
+        let height = item.conquest_activity.chars().count() / (area.width as usize / 4) + 1;
 
         let cells = vec![
             Cell::from(item.timestamp.format("%d/%m %H:%M").to_string()),
-            Cell::from(item.content.clone()),
-            Cell::from(item.importance.clone()).style(Style::default().fg(theme.secondary)),
-            Cell::from(item.tags.join(", ")).style(Style::default().fg(theme.primary)),
+            Cell::from(item.category.clone()),
+            Cell::from(item.conquest_activity.clone()),
+            Cell::from(item.action_taken.clone()),
+            Cell::from(item.result_impact.clone()),
+            Cell::from(item.metrics_data.clone()).style(Style::default().fg(theme.secondary)),
+            Cell::from(item.skills_demonstrated.join(", ")).style(Style::default().fg(theme.primary)),
         ];
         Row::new(cells).height(height as u16).bottom_margin(0)
     });
@@ -524,8 +540,11 @@ fn draw_list(f: &mut Frame, app: &mut App, area: Rect) {
         rows,
         [
             Constraint::Length(12),
-            Constraint::Percentage(50),
-            Constraint::Length(10),
+            Constraint::Length(15),
+            Constraint::Percentage(25),
+            Constraint::Percentage(15),
+            Constraint::Percentage(15),
+            Constraint::Length(15),
             Constraint::Max(20),
         ],
     )
@@ -569,6 +588,9 @@ fn draw_add(f: &mut Frame, app: &App, area: Rect) {
                 Constraint::Length(3),
                 Constraint::Length(3),
                 Constraint::Length(3),
+                Constraint::Length(3),
+                Constraint::Length(3),
+                Constraint::Length(3),
                 Constraint::Min(0),
             ]
             .as_ref(),
@@ -576,45 +598,65 @@ fn draw_add(f: &mut Frame, app: &App, area: Rect) {
         .split(area);
 
     let input_title = if app.editing_id.is_some() {
-        " Editando Atividade "
+        " Editando Conquista / Atividade "
     } else {
         " O que você realizou? "
     };
-    let input = Paragraph::new(app.input.as_str())
+    let conquest = Paragraph::new(app.conquest_input.as_str())
         .style(match (app.input_mode.clone(), app.editing_field) {
             (InputMode::Editing, 0) => Style::default().fg(theme.highlight),
             _ => Style::default(),
         })
         .block(Block::default().borders(Borders::ALL).title(input_title));
-    f.render_widget(input, chunks[0]);
+    f.render_widget(conquest, chunks[0]);
 
-    let tags = Paragraph::new(app.tags_input.as_str())
+    let category = Paragraph::new(app.category_input.as_str())
         .style(match (app.input_mode.clone(), app.editing_field) {
             (InputMode::Editing, 1) => Style::default().fg(theme.highlight),
             _ => Style::default(),
         })
-        .block(
-            Block::default()
-                .borders(Borders::ALL)
-                .title(" Tags (vírgula) "),
-        );
-    f.render_widget(tags, chunks[1]);
+        .block(Block::default().borders(Borders::ALL).title(" Categoria "));
+    f.render_widget(category, chunks[1]);
 
-    let importance = Paragraph::new(app.importance_input.as_str())
+    let action = Paragraph::new(app.action_taken_input.as_str())
         .style(match (app.input_mode.clone(), app.editing_field) {
             (InputMode::Editing, 2) => Style::default().fg(theme.highlight),
+            _ => Style::default(),
+        })
+        .block(Block::default().borders(Borders::ALL).title(" Ação Tomada "));
+    f.render_widget(action, chunks[2]);
+
+    let result = Paragraph::new(app.result_impact_input.as_str())
+        .style(match (app.input_mode.clone(), app.editing_field) {
+            (InputMode::Editing, 3) => Style::default().fg(theme.highlight),
+            _ => Style::default(),
+        })
+        .block(Block::default().borders(Borders::ALL).title(" Resultado / Impacto "));
+    f.render_widget(result, chunks[3]);
+
+    let metrics = Paragraph::new(app.metrics_input.as_str())
+        .style(match (app.input_mode.clone(), app.editing_field) {
+            (InputMode::Editing, 4) => Style::default().fg(theme.highlight),
+            _ => Style::default(),
+        })
+        .block(Block::default().borders(Borders::ALL).title(" Métricas / Dados "));
+    f.render_widget(metrics, chunks[4]);
+
+    let skills = Paragraph::new(app.skills_input.as_str())
+        .style(match (app.input_mode.clone(), app.editing_field) {
+            (InputMode::Editing, 5) => Style::default().fg(theme.highlight),
             _ => Style::default(),
         })
         .block(
             Block::default()
                 .borders(Borders::ALL)
-                .title(" Importância (ex: HIGH, BUGFIX, DONE) "),
+                .title(" Habilidades Demonstradas (vírgula) "),
         );
-    f.render_widget(importance, chunks[2]);
+    f.render_widget(skills, chunks[5]);
 
     let date = Paragraph::new(app.date_input.as_str())
         .style(match (app.input_mode.clone(), app.editing_field) {
-            (InputMode::Editing, 3) => Style::default().fg(theme.highlight),
+            (InputMode::Editing, 6) => Style::default().fg(theme.highlight),
             _ => Style::default(),
         })
         .block(
@@ -622,25 +664,20 @@ fn draw_add(f: &mut Frame, app: &App, area: Rect) {
                 .borders(Borders::ALL)
                 .title(" Data e Hora (DD/MM/AAAA HH:MM) "),
         );
-    f.render_widget(date, chunks[3]);
+    f.render_widget(date, chunks[6]);
 
     if let InputMode::Editing = app.input_mode {
-        let active_chunk = match app.editing_field {
-            0 => chunks[0],
-            1 => chunks[1],
-            2 => chunks[2],
-            _ => chunks[3],
-        };
+        let active_chunk = chunks[app.editing_field];
         f.set_cursor(
             active_chunk.x
-                + (if app.editing_field == 0 {
-                    app.input.chars().count()
-                } else if app.editing_field == 1 {
-                    app.tags_input.chars().count()
-                } else if app.editing_field == 2 {
-                    app.importance_input.chars().count()
-                } else {
-                    app.date_input.chars().count()
+                + (match app.editing_field {
+                    0 => app.conquest_input.chars().count(),
+                    1 => app.category_input.chars().count(),
+                    2 => app.action_taken_input.chars().count(),
+                    3 => app.result_impact_input.chars().count(),
+                    4 => app.metrics_input.chars().count(),
+                    5 => app.skills_input.chars().count(),
+                    _ => app.date_input.chars().count(),
                 }) as u16
                 + 1,
             active_chunk.y + 1,
@@ -651,7 +688,7 @@ fn draw_add(f: &mut Frame, app: &App, area: Rect) {
         .begin_symbol(Some("↑"))
         .end_symbol(Some("↓"));
 
-    let mut scrollbar_state = ScrollbarState::new(4).position(app.editing_field);
+    let mut scrollbar_state = ScrollbarState::new(7).position(app.editing_field);
 
     f.render_stateful_widget(
         scrollbar,
@@ -667,7 +704,9 @@ fn draw_stats(f: &mut Frame, app: &App, area: Rect) {
     let theme = app.theme_colors();
     let mut counts = HashMap::new();
     for entry in &app.entries {
-        *counts.entry(entry.importance.clone()).or_insert(0) += 1;
+        if !entry.metrics_data.is_empty() {
+            *counts.entry(entry.metrics_data.clone()).or_insert(0) += 1;
+        }
     }
 
     let mut stats_text = vec![
