@@ -527,11 +527,11 @@ fn draw_list(f: &mut Frame, app: &mut App, area: Rect) {
 
         let cells = vec![
             Cell::from(item.timestamp.format("%d/%m/%Y").to_string()),
-            Cell::from(item.category.clone()),
+            Cell::from(item.category.clone()).style(Style::default().fg(theme.secondary)),
             Cell::from(item.accomplishment.clone()),
             Cell::from(item.action.clone()),
             Cell::from(item.impact.clone()),
-            Cell::from(item.evidence.clone()).style(Style::default().fg(theme.secondary)),
+            Cell::from(item.evidence.clone()),
             Cell::from(item.skills.join(", ")).style(Style::default().fg(theme.primary)),
         ];
         Row::new(cells).height(height as u16).bottom_margin(0)
