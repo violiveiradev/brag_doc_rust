@@ -40,14 +40,14 @@ enum AppTab {
 struct App {
     entries: Vec<BragEntry>,
     tab: AppTab,
-    conquest_input: String,
+    accomplishment_input: String,
     input_mode: InputMode,
     category_input: String,
-    action_taken_input: String,
-    result_impact_input: String,
-    metrics_input: String,
+    action_input: String,
+    impact_input: String,
+    evidence_input: String,
     skills_input: String,
-    editing_field: usize, // 0: conquest, 1: category, 2: action, 3: result, 4: metrics, 5: skills, 6: date
+    editing_field: usize, // 0: accomplishment, 1: category, 2: action, 3: impact, 4: evidence, 5: skills, 6: date
     table_state: TableState,
     editing_id: Option<usize>,
     date_input: String,
@@ -64,17 +64,17 @@ impl App {
         App {
             entries,
             tab: AppTab::List,
-            conquest_input: String::new(),
+            accomplishment_input: String::new(),
             input_mode: InputMode::Normal,
             category_input: String::new(),
-            action_taken_input: String::new(),
-            result_impact_input: String::new(),
-            metrics_input: String::new(),
+            action_input: String::new(),
+            impact_input: String::new(),
+            evidence_input: String::new(),
             skills_input: String::new(),
             editing_field: 0,
             table_state,
             editing_id: None,
-            date_input: Local::now().format("%d/%m/%Y %H:%M").to_string(),
+            date_input: Local::now().format("%d/%m/%Y").to_string(), // Removed time from default input
             theme: AppTheme::Default,
             settings_index: 0,
         }
@@ -227,13 +227,13 @@ fn run_app<B: Backend>(
                     KeyCode::Char('2') => {
                         app.tab = AppTab::Add;
                         app.editing_id = None;
-                        app.conquest_input.clear();
+                        app.accomplishment_input.clear();
                         app.category_input.clear();
-                        app.action_taken_input.clear();
-                        app.result_impact_input.clear();
-                        app.metrics_input.clear();
+                        app.action_input.clear();
+                        app.impact_input.clear();
+                        app.evidence_input.clear();
                         app.skills_input.clear();
-                        app.date_input = Local::now().format("%d/%m/%Y %H:%M").to_string();
+                        app.date_input = Local::now().format("%d/%m/%Y").to_string();
                         app.editing_field = 0;
                     }
                     KeyCode::Char('3') => {
@@ -254,14 +254,14 @@ fn run_app<B: Backend>(
                     KeyCode::Char('e') if matches!(app.tab, AppTab::List) => {
                         if let Some(index) = app.table_state.selected() {
                             if let Some(entry) = app.entries.get(index) {
-                                app.conquest_input = entry.conquest_activity.clone();
+                                app.accomplishment_input = entry.accomplishment.clone();
                                 app.category_input = entry.category.clone();
-                                app.action_taken_input = entry.action_taken.clone();
-                                app.result_impact_input = entry.result_impact.clone();
-                                app.metrics_input = entry.metrics_data.clone();
-                                app.skills_input = entry.skills_demonstrated.join(",");
+                                app.action_input = entry.action.clone();
+                                app.impact_input = entry.impact.clone();
+                                app.evidence_input = entry.evidence.clone();
+                                app.skills_input = entry.skills.join(",");
                                 app.date_input =
-                                    entry.timestamp.format("%d/%m/%Y %H:%M").to_string();
+                                    entry.timestamp.format("%d/%m/%Y").to_string();
                                 app.editing_id = Some(entry.id);
                                 app.editing_field = 0;
                                 app.tab = AppTab::Add;
@@ -313,7 +313,7 @@ fn run_app<B: Backend>(
                             app.editing_field += 1;
                         } else {
                             // Save entry
-                            let skills = if app.skills_input.is_empty() {
+                            let skills_list = if app.skills_input.is_empty() {
                                 vec![]
                             } else {
                                 app.skills_input
@@ -326,11 +326,12 @@ fn run_app<B: Backend>(
                             let timestamp = if app.date_input.trim().is_empty() {
                                 Local::now()
                             } else {
-                                chrono::NaiveDateTime::parse_from_str(
+                                chrono::NaiveDate::parse_from_str(
                                     &app.date_input,
-                                    "%d/%m/%Y %H:%M",
+                                    "%d/%m/%Y",
                                 )
-                                .map(|nd| Local.from_local_datetime(&nd).unwrap())
+                                .map(|nd| nd.and_hms_opt(0, 0, 0).unwrap())
+                                .map(|ndt| Local.from_local_datetime(&ndt).unwrap())
                                 .unwrap_or_else(|_| Local::now())
                             };
 
@@ -338,11 +339,11 @@ fn run_app<B: Backend>(
                                 id: app.editing_id.unwrap_or(0),
                                 timestamp,
                                 category: app.category_input.trim().to_string(),
-                                conquest_activity: app.conquest_input.drain(..).collect(),
-                                action_taken: app.action_taken_input.drain(..).collect(),
-                                result_impact: app.result_impact_input.drain(..).collect(),
-                                metrics_data: app.metrics_input.trim().to_uppercase(),
-                                skills_demonstrated: skills,
+                                accomplishment: app.accomplishment_input.drain(..).collect(),
+                                action: app.action_input.drain(..).collect(),
+                                impact: app.impact_input.drain(..).collect(),
+                                evidence: app.evidence_input.trim().to_string(),
+                                skills: skills_list,
                             };
 
                             if app.editing_id.is_some() {
@@ -354,11 +355,11 @@ fn run_app<B: Backend>(
 
                             app.entries = load_entries(conn).unwrap_or_default();
                             app.category_input.clear();
-                            app.action_taken_input.clear();
-                            app.result_impact_input.clear();
-                            app.metrics_input.clear();
+                            app.action_input.clear();
+                            app.impact_input.clear();
+                            app.evidence_input.clear();
                             app.skills_input.clear();
-                            app.date_input = Local::now().format("%d/%m/%Y %H:%M").to_string();
+                            app.date_input = Local::now().format("%d/%m/%Y").to_string();
                             app.editing_field = 0;
                             app.input_mode = InputMode::Normal;
                             app.tab = AppTab::List;
@@ -366,15 +367,15 @@ fn run_app<B: Backend>(
                     }
                     KeyCode::Char(c) => {
                         match app.editing_field {
-                            0 => app.conquest_input.push(c),
+                            0 => app.accomplishment_input.push(c),
                             1 => app.category_input.push(c),
-                            2 => app.action_taken_input.push(c),
-                            3 => app.result_impact_input.push(c),
-                            4 => app.metrics_input.push(c),
+                            2 => app.action_input.push(c),
+                            3 => app.impact_input.push(c),
+                            4 => app.evidence_input.push(c),
                             5 => app.skills_input.push(c),
                             _ => {
                                 if c == 'n' || c == 'N' {
-                                    app.date_input = Local::now().format("%d/%m/%Y %H:%M").to_string();
+                                    app.date_input = Local::now().format("%d/%m/%Y").to_string();
                                 } else {
                                     app.date_input.push(c);
                                 }
@@ -383,11 +384,11 @@ fn run_app<B: Backend>(
                     }
                     KeyCode::Backspace => {
                         match app.editing_field {
-                            0 => { app.conquest_input.pop(); }
+                            0 => { app.accomplishment_input.pop(); }
                             1 => { app.category_input.pop(); }
-                            2 => { app.action_taken_input.pop(); }
-                            3 => { app.result_impact_input.pop(); }
-                            4 => { app.metrics_input.pop(); }
+                            2 => { app.action_input.pop(); }
+                            3 => { app.impact_input.pop(); }
+                            4 => { app.evidence_input.pop(); }
                             5 => { app.skills_input.pop(); }
                             _ => { app.date_input.pop(); }
                         }
@@ -395,13 +396,13 @@ fn run_app<B: Backend>(
                     KeyCode::Esc => {
                         app.input_mode = InputMode::Normal;
                         app.editing_id = None;
-                        app.conquest_input.clear();
+                        app.accomplishment_input.clear();
                         app.category_input.clear();
-                        app.action_taken_input.clear();
-                        app.result_impact_input.clear();
-                        app.metrics_input.clear();
+                        app.action_input.clear();
+                        app.impact_input.clear();
+                        app.evidence_input.clear();
                         app.skills_input.clear();
-                        app.date_input = Local::now().format("%d/%m/%Y %H:%M").to_string();
+                        app.date_input = Local::now().format("%d/%m/%Y").to_string();
                     }
                     _ => {}
                 },
@@ -513,7 +514,7 @@ fn ui(f: &mut Frame, app: &mut App) {
 
 fn draw_list(f: &mut Frame, app: &mut App, area: Rect) {
     let theme = app.theme_colors();
-    let header_cells = ["Date/Time", "Category", "Conquest / Activity", "Action Taken", "Result / Impact", "Metrics / Data", "Skills Demonstrated"]
+    let header_cells = ["Date", "Category", "Accomplishment", "Action", "Impact", "Evidence", "Skills"]
         .iter()
         .map(|h| Cell::from(*h).style(Style::default().fg(theme.primary)));
     let header = Row::new(header_cells)
@@ -522,16 +523,16 @@ fn draw_list(f: &mut Frame, app: &mut App, area: Rect) {
         .bottom_margin(1);
 
     let rows = app.entries.iter().map(|item| {
-        let height = item.conquest_activity.chars().count() / (area.width as usize / 4) + 1;
+        let height = item.accomplishment.chars().count() / (area.width as usize / 4) + 1;
 
         let cells = vec![
-            Cell::from(item.timestamp.format("%d/%m %H:%M").to_string()),
+            Cell::from(item.timestamp.format("%d/%m/%Y").to_string()),
             Cell::from(item.category.clone()),
-            Cell::from(item.conquest_activity.clone()),
-            Cell::from(item.action_taken.clone()),
-            Cell::from(item.result_impact.clone()),
-            Cell::from(item.metrics_data.clone()).style(Style::default().fg(theme.secondary)),
-            Cell::from(item.skills_demonstrated.join(", ")).style(Style::default().fg(theme.primary)),
+            Cell::from(item.accomplishment.clone()),
+            Cell::from(item.action.clone()),
+            Cell::from(item.impact.clone()),
+            Cell::from(item.evidence.clone()).style(Style::default().fg(theme.secondary)),
+            Cell::from(item.skills.join(", ")).style(Style::default().fg(theme.primary)),
         ];
         Row::new(cells).height(height as u16).bottom_margin(0)
     });
@@ -598,17 +599,17 @@ fn draw_add(f: &mut Frame, app: &App, area: Rect) {
         .split(area);
 
     let input_title = if app.editing_id.is_some() {
-        " Editing Conquest / Activity "
+        " Editing Accomplishment "
     } else {
-        " What did you accomplish? "
+        " What did you achieve? "
     };
-    let conquest = Paragraph::new(app.conquest_input.as_str())
+    let accomplishment = Paragraph::new(app.accomplishment_input.as_str())
         .style(match (app.input_mode.clone(), app.editing_field) {
             (InputMode::Editing, 0) => Style::default().fg(theme.highlight),
             _ => Style::default(),
         })
         .block(Block::default().borders(Borders::ALL).title(input_title));
-    f.render_widget(conquest, chunks[0]);
+    f.render_widget(accomplishment, chunks[0]);
 
     let category = Paragraph::new(app.category_input.as_str())
         .style(match (app.input_mode.clone(), app.editing_field) {
@@ -618,29 +619,29 @@ fn draw_add(f: &mut Frame, app: &App, area: Rect) {
         .block(Block::default().borders(Borders::ALL).title(" Category "));
     f.render_widget(category, chunks[1]);
 
-    let action = Paragraph::new(app.action_taken_input.as_str())
+    let action = Paragraph::new(app.action_input.as_str())
         .style(match (app.input_mode.clone(), app.editing_field) {
             (InputMode::Editing, 2) => Style::default().fg(theme.highlight),
             _ => Style::default(),
         })
-        .block(Block::default().borders(Borders::ALL).title(" Action Taken "));
+        .block(Block::default().borders(Borders::ALL).title(" Actions "));
     f.render_widget(action, chunks[2]);
 
-    let result = Paragraph::new(app.result_impact_input.as_str())
+    let impact = Paragraph::new(app.impact_input.as_str())
         .style(match (app.input_mode.clone(), app.editing_field) {
             (InputMode::Editing, 3) => Style::default().fg(theme.highlight),
             _ => Style::default(),
         })
-        .block(Block::default().borders(Borders::ALL).title(" Result / Impact "));
-    f.render_widget(result, chunks[3]);
+        .block(Block::default().borders(Borders::ALL).title(" Impact "));
+    f.render_widget(impact, chunks[3]);
 
-    let metrics = Paragraph::new(app.metrics_input.as_str())
+    let evidence = Paragraph::new(app.evidence_input.as_str())
         .style(match (app.input_mode.clone(), app.editing_field) {
             (InputMode::Editing, 4) => Style::default().fg(theme.highlight),
             _ => Style::default(),
         })
-        .block(Block::default().borders(Borders::ALL).title(" Metrics / Data "));
-    f.render_widget(metrics, chunks[4]);
+        .block(Block::default().borders(Borders::ALL).title(" Evidence "));
+    f.render_widget(evidence, chunks[4]);
 
     let skills = Paragraph::new(app.skills_input.as_str())
         .style(match (app.input_mode.clone(), app.editing_field) {
@@ -650,7 +651,7 @@ fn draw_add(f: &mut Frame, app: &App, area: Rect) {
         .block(
             Block::default()
                 .borders(Borders::ALL)
-                .title(" Skills Demonstrated (comma) "),
+                .title(" Skills (comma separated) "),
         );
     f.render_widget(skills, chunks[5]);
 
@@ -662,7 +663,7 @@ fn draw_add(f: &mut Frame, app: &App, area: Rect) {
         .block(
             Block::default()
                 .borders(Borders::ALL)
-                .title(" Date and Time (DD/MM/YYYY HH:MM) "),
+                .title(" Date (DD/MM/YYYY) "),
         );
     f.render_widget(date, chunks[6]);
 
@@ -671,11 +672,11 @@ fn draw_add(f: &mut Frame, app: &App, area: Rect) {
         f.set_cursor(
             active_chunk.x
                 + (match app.editing_field {
-                    0 => app.conquest_input.chars().count(),
+                    0 => app.accomplishment_input.chars().count(),
                     1 => app.category_input.chars().count(),
-                    2 => app.action_taken_input.chars().count(),
-                    3 => app.result_impact_input.chars().count(),
-                    4 => app.metrics_input.chars().count(),
+                    2 => app.action_input.chars().count(),
+                    3 => app.impact_input.chars().count(),
+                    4 => app.evidence_input.chars().count(),
                     5 => app.skills_input.chars().count(),
                     _ => app.date_input.chars().count(),
                 }) as u16
@@ -704,8 +705,8 @@ fn draw_stats(f: &mut Frame, app: &App, area: Rect) {
     let theme = app.theme_colors();
     let mut counts = HashMap::new();
     for entry in &app.entries {
-        if !entry.metrics_data.is_empty() {
-            *counts.entry(entry.metrics_data.clone()).or_insert(0) += 1;
+        if !entry.category.is_empty() {
+            *counts.entry(entry.category.clone()).or_insert(0) += 1;
         }
     }
 
@@ -715,14 +716,16 @@ fn draw_stats(f: &mut Frame, app: &App, area: Rect) {
             app.entries.len().to_string().bold().cyan(),
         ]),
         ratatui::text::Line::from(""),
+        ratatui::text::Line::from("Accomplishments by Pillar/Category:".bold().fg(theme.primary)),
+        ratatui::text::Line::from(""),
     ];
 
     let mut sorted_counts: Vec<_> = counts.into_iter().collect();
     sorted_counts.sort_by(|a, b| b.1.cmp(&a.1));
 
-    for (imp, count) in sorted_counts.iter().take(5) {
+    for (cat, count) in sorted_counts.iter() {
         stats_text.push(ratatui::text::Line::from(vec![
-            format!("{}: ", imp).fg(theme.secondary),
+            format!("{}: ", cat).fg(theme.secondary),
             count.to_string().into(),
         ]));
     }
@@ -731,7 +734,7 @@ fn draw_stats(f: &mut Frame, app: &App, area: Rect) {
         Block::default()
             .borders(Borders::ALL)
             .border_style(Style::default().fg(theme.border))
-            .title(" Impact Statistics "),
+            .title(" Performance Analytics "),
     );
     f.render_widget(p, area);
 

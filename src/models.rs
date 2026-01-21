@@ -37,11 +37,11 @@ pub struct BragEntry {
     pub id: usize,
     pub timestamp: DateTime<Local>,
     pub category: String,
-    pub conquest_activity: String,
-    pub action_taken: String,
-    pub result_impact: String,
-    pub metrics_data: String,
-    pub skills_demonstrated: Vec<String>,
+    pub accomplishment: String,
+    pub action: String,
+    pub impact: String,
+    pub evidence: String,
+    pub skills: Vec<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Default)]
