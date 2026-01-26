@@ -22,7 +22,7 @@ use ratatui::{
     text::Line,
     widgets::{
         Block, Borders, Cell, Paragraph, Row, Scrollbar, ScrollbarOrientation, ScrollbarState,
-        Table, TableState, Tabs,
+        Table, TableState, Tabs, Clear, Wrap,
     },
 };
 use std::{collections::HashMap, error::Error, io};
@@ -57,6 +57,7 @@ struct App {
     date_input: String,
     theme: AppTheme,
     settings_index: usize,
+    show_detail: bool,
 }
 
 impl App {
@@ -82,6 +83,7 @@ impl App {
             date_input: Local::now().format("%d/%m/%Y").to_string(), // Removed time from default input
             theme: AppTheme::Default,
             settings_index: 0,
+            show_detail: false,
         }
     }
 
@@ -228,7 +230,19 @@ fn run_app<B: Backend>(
         if let Event::Key(key) = event::read()? {
             match app.input_mode {
                 InputMode::Normal => match key.code {
-                    KeyCode::Char('q') => return Ok(()),
+                    KeyCode::Char('q') => {
+                        if app.show_detail {
+                            app.show_detail = false;
+                        } else {
+                            return Ok(());
+                        }
+                    }
+                    KeyCode::Esc => {
+                        app.show_detail = false;
+                    }
+                    KeyCode::Enter if matches!(app.tab, AppTab::List) => {
+                        app.show_detail = !app.show_detail;
+                    } 
                     KeyCode::Char('1') => app.tab = AppTab::List,
                     KeyCode::Char('2') => {
                         app.tab = AppTab::Add;
@@ -253,10 +267,14 @@ fn run_app<B: Backend>(
                         app.input_mode = InputMode::Editing;
                     }
                     KeyCode::Down | KeyCode::Char('j') if matches!(app.tab, AppTab::List) => {
-                        app.next();
+                         if !app.show_detail {
+                            app.next();
+                         }
                     }
                     KeyCode::Up | KeyCode::Char('k') if matches!(app.tab, AppTab::List) => {
-                        app.previous();
+                        if !app.show_detail {
+                            app.previous();
+                        }
                     }
                     KeyCode::Char('e') if matches!(app.tab, AppTab::List) => {
                         if let Some(index) = app.table_state.selected() {
@@ -526,11 +544,21 @@ fn ui(f: &mut Frame, app: &mut App) {
         "(1-4) Tabs".bold().fg(theme.primary),
     ];
 
+    if app.show_detail {
+         // Draw modal over everything
+        draw_detail_modal(f, app, size);
+        footer_text = vec![
+            "(Esc) Close Detail".bold().fg(theme.highlight),
+        ];
+    }
+
     match app.tab {
         AppTab::List => {
             footer_text.extend_from_slice(&[
                 " | ".into(),
                 "(↑/↓) Navigate".into(),
+                " | ".into(),
+                "(Enter) View Details".bold().fg(theme.highlight),
                 " | ".into(),
                 "(e) Edit".bold().fg(theme.secondary),
                 " | ".into(),
@@ -571,6 +599,79 @@ fn ui(f: &mut Frame, app: &mut App) {
     let footer =
         Paragraph::new(Line::from(footer_text)).alignment(ratatui::layout::Alignment::Center);
     f.render_widget(footer, chunks[2]);
+}
+
+fn draw_detail_modal(f: &mut Frame, app: &App, area: Rect) {
+    let theme = app.theme_colors();
+    
+    if let Some(index) = app.table_state.selected() {
+        if let Some(entry) = app.entries.get(index) {
+            let block = Block::default()
+                .title(format!(" Details: {} ", entry.category))
+                .borders(Borders::ALL)
+                .border_style(Style::default().fg(theme.highlight));
+            
+            let area = centered_rect(60, 60, area);
+            f.render_widget(Clear, area); // Clear background
+            f.render_widget(block.clone(), area);
+
+            let inner_area = block.inner(area);
+
+            let text = vec![
+                Line::from(vec!["Date: ".bold().fg(theme.primary), entry.timestamp.format("%d/%m/%Y %H:%M").to_string().into()]),
+                Line::from(""),
+                Line::from(vec!["Accomplishment:".bold().fg(theme.primary)]),
+                Line::from(entry.accomplishment.clone()),
+                Line::from(""),
+                Line::from(vec!["Action:".bold().fg(theme.primary)]),
+                Line::from(entry.action.clone()),
+                Line::from(""),
+                Line::from(vec!["Impact:".bold().fg(theme.primary)]),
+                Line::from(entry.impact.clone()),
+                Line::from(""),
+                Line::from(vec!["Evidence:".bold().fg(theme.primary)]),
+                Line::from(entry.evidence.clone()),
+                Line::from(""),
+                Line::from(vec!["AI Summary:".bold().fg(Color::Magenta)]),
+                Line::from(if entry.ai_summary.is_empty() { "N/A" } else { &entry.ai_summary }),
+                 Line::from(""),
+                Line::from(vec!["Skills:".bold().fg(theme.primary)]),
+                Line::from(entry.skills.join(", ")),
+            ];
+
+            let p = Paragraph::new(text)
+                .wrap(Wrap { trim: true })
+                .scroll((0, 0)); // Could add scrolling if needed
+            
+            f.render_widget(p, inner_area);
+        }
+    }
+}
+
+fn centered_rect(percent_x: u16, percent_y: u16, r: Rect) -> Rect {
+    let popup_layout = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints(
+            [
+                Constraint::Percentage((100 - percent_y) / 2),
+                Constraint::Percentage(percent_y),
+                Constraint::Percentage((100 - percent_y) / 2),
+            ]
+            .as_ref(),
+        )
+        .split(r);
+
+    Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints(
+            [
+                Constraint::Percentage((100 - percent_x) / 2),
+                Constraint::Percentage(percent_x),
+                Constraint::Percentage((100 - percent_x) / 2),
+            ]
+            .as_ref(),
+        )
+        .split(popup_layout[1])[1]
 }
 
 fn draw_list(f: &mut Frame, app: &mut App, area: Rect) {
@@ -650,9 +751,9 @@ fn draw_add(f: &mut Frame, app: &App, area: Rect) {
             [
                 Constraint::Length(3), // Accomplishment
                 Constraint::Length(3), // Category
-                Constraint::Length(3), // Action
-                Constraint::Length(3), // Impact
-                Constraint::Length(3), // Evidence
+                Constraint::Length(5), // Action
+                Constraint::Length(5), // Impact
+                Constraint::Length(5), // Evidence
                 Constraint::Length(3), // Skills
                 Constraint::Length(3), // Date
                 Constraint::Length(5), // AI Summary
@@ -683,27 +784,59 @@ fn draw_add(f: &mut Frame, app: &App, area: Rect) {
         .block(Block::default().borders(Borders::ALL).title(" Category "));
     f.render_widget(category, chunks[1]);
 
+    // Helper to calculate cursor position in text (simple line-based calculation)
+    // Returns (scroll_offset, cursor_x, cursor_y)
+    let calc_cursor_position = |text: &str, area: Rect| -> (u16, u16, u16) {
+        let width = area.width.saturating_sub(2) as usize;
+        if width == 0 { return (0, 0, 0); }
+        let height = area.height.saturating_sub(2) as usize;
+
+        let char_count = text.chars().count();
+        let cursor_y = if width > 0 { (char_count / width) as u16 } else { 0 };
+        let cursor_x = (char_count % width) as u16;
+
+        let scroll = if cursor_y >= height as u16 {
+            cursor_y - height as u16 + 1
+        } else {
+            0
+        };
+
+        (scroll, cursor_x, cursor_y)
+    };
+    
+    // Action
+    let (action_scroll, action_cx, action_cy) = calc_cursor_position(&app.action_input, chunks[2]);
     let action = Paragraph::new(app.action_input.as_str())
         .style(match (app.input_mode.clone(), app.editing_field) {
             (InputMode::Editing, 2) => Style::default().fg(theme.highlight),
             _ => Style::default(),
         })
+        .wrap(Wrap { trim: false })
+        .scroll((action_scroll, 0))
         .block(Block::default().borders(Borders::ALL).title(" Actions "));
     f.render_widget(action, chunks[2]);
 
+    // Impact
+    let (impact_scroll, impact_cx, impact_cy) = calc_cursor_position(&app.impact_input, chunks[3]);
     let impact = Paragraph::new(app.impact_input.as_str())
         .style(match (app.input_mode.clone(), app.editing_field) {
             (InputMode::Editing, 3) => Style::default().fg(theme.highlight),
             _ => Style::default(),
         })
+        .wrap(Wrap { trim: false })
+        .scroll((impact_scroll, 0))
         .block(Block::default().borders(Borders::ALL).title(" Impact "));
     f.render_widget(impact, chunks[3]);
 
+    // Evidence
+    let (evidence_scroll, evidence_cx, evidence_cy) = calc_cursor_position(&app.evidence_input, chunks[4]);
     let evidence = Paragraph::new(app.evidence_input.as_str())
         .style(match (app.input_mode.clone(), app.editing_field) {
             (InputMode::Editing, 4) => Style::default().fg(theme.highlight),
             _ => Style::default(),
         })
+        .wrap(Wrap { trim: false })
+        .scroll((evidence_scroll, 0))
         .block(Block::default().borders(Borders::ALL).title(" Evidence "));
     f.render_widget(evidence, chunks[4]);
 
@@ -731,36 +864,52 @@ fn draw_add(f: &mut Frame, app: &App, area: Rect) {
         );
     f.render_widget(date, chunks[6]);
 
+    let (summary_scroll, summary_cx, summary_cy) = calc_cursor_position(&app.ai_summary_input, chunks[7]);
     let ai_summary = Paragraph::new(app.ai_summary_input.as_str())
         .style(match (app.input_mode.clone(), app.editing_field) {
             (InputMode::Editing, 7) => Style::default().fg(theme.highlight),
             _ => Style::default(),
         })
+        .wrap(Wrap { trim: false })
+        .scroll((summary_scroll, 0))
         .block(
             Block::default()
                 .borders(Borders::ALL)
-                .title(" AI Summary (Press 'g' to generate) "),
+                .title(" AI Summary (Press Ctrl+g to generate) "),
         );
     f.render_widget(ai_summary, chunks[7]);
 
 
     if let InputMode::Editing = app.input_mode {
         let active_chunk = chunks[app.editing_field];
-        f.set_cursor(
-            active_chunk.x
-                + (match app.editing_field {
-                    0 => app.accomplishment_input.chars().count(),
-                    1 => app.category_input.chars().count(),
-                    2 => app.action_input.chars().count(),
-                    3 => app.impact_input.chars().count(),
-                    4 => app.evidence_input.chars().count(),
-                    5 => app.skills_input.chars().count(),
-                    6 => app.date_input.chars().count(),
-                    _ => app.ai_summary_input.chars().count(),
-                }) as u16
-                + 1,
-            active_chunk.y + 1,
-        )
+        
+        if [2, 3, 4, 7].contains(&app.editing_field) {
+             let (cx, cy) = match app.editing_field { 
+                    2 => (action_cx, action_cy.saturating_sub(action_scroll)),
+                    3 => (impact_cx, impact_cy.saturating_sub(impact_scroll)),
+                    4 => (evidence_cx, evidence_cy.saturating_sub(evidence_scroll)),
+                    7 => (summary_cx, summary_cy.saturating_sub(summary_scroll)),
+                    _ => (0, 0)
+                };
+                
+            f.set_cursor(
+                active_chunk.x + cx + 1,
+                active_chunk.y + cy + 1,
+            );
+        } else {
+            f.set_cursor(
+                active_chunk.x
+                    + (match app.editing_field {
+                        0 => app.accomplishment_input.chars().count() as u16,
+                        1 => app.category_input.chars().count() as u16,
+                        5 => app.skills_input.chars().count() as u16,
+                        6 => app.date_input.chars().count() as u16,
+                        _ => 0,
+                    })
+                    + 1,
+                active_chunk.y + 1,
+            );
+        }
     }
 
     let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)

@@ -11,6 +11,7 @@ pub fn generate_summary(entry: &BragEntry) -> Result<String, Box<dyn Error>> {
     let prompt = format!(
         "Summarize this accomplishment for a performance review. \
         Focus on the impact and skills demonstrated. Keep it concise (1-2 sentences). \
+        Please answer in Brazilian Portuguese. \
         \n\nCategory: {}\nAccomplishment: {}\nAction: {}\nResult/Impact: {}\nEvidence: {}\nSkills: {}",
         entry.category, entry.accomplishment, entry.action, entry.impact, entry.evidence, entry.skills.join(", ")
     );
@@ -21,7 +22,7 @@ pub fn generate_summary(entry: &BragEntry) -> Result<String, Box<dyn Error>> {
         .json(&json!({
             "model": "deepseek-chat",
             "messages": [
-                {"role": "system", "content": "You are a helpful assistant that summarizes achievements for performance reviews."},
+                {"role": "system", "content": "You are a helpful assistant that summarizes achievements for performance reviews. Always answer in Brazilian Portuguese."},
                 {"role": "user", "content": prompt}
             ],
             "stream": false
