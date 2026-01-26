@@ -1,5 +1,8 @@
+mod api;
 mod db;
 mod models;
+
+use crate::api::generate_summary;
 
 use crate::db::{
     delete_entry, init_db, load_entries, load_theme, save_entry, save_theme, update_entry,
@@ -46,8 +49,9 @@ struct App {
     action_input: String,
     impact_input: String,
     evidence_input: String,
+    ai_summary_input: String,
     skills_input: String,
-    editing_field: usize, // 0: accomplishment, 1: category, 2: action, 3: impact, 4: evidence, 5: skills, 6: date
+    editing_field: usize, // 0: accomplishment, 1: category, 2: action, 3: impact, 4: evidence, 5: skills, 6: date, 7: summary
     table_state: TableState,
     editing_id: Option<usize>,
     date_input: String,
@@ -70,6 +74,7 @@ impl App {
             action_input: String::new(),
             impact_input: String::new(),
             evidence_input: String::new(),
+            ai_summary_input: String::new(),
             skills_input: String::new(),
             editing_field: 0,
             table_state,
@@ -164,6 +169,7 @@ struct Theme {
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
+    dotenv::dotenv().ok();
     // Setup terminal
     enable_raw_mode()?;
     let mut stdout = io::stdout();
@@ -232,6 +238,7 @@ fn run_app<B: Backend>(
                         app.action_input.clear();
                         app.impact_input.clear();
                         app.evidence_input.clear();
+                        app.ai_summary_input.clear();
                         app.skills_input.clear();
                         app.date_input = Local::now().format("%d/%m/%Y").to_string();
                         app.editing_field = 0;
@@ -259,6 +266,7 @@ fn run_app<B: Backend>(
                                 app.action_input = entry.action.clone();
                                 app.impact_input = entry.impact.clone();
                                 app.evidence_input = entry.evidence.clone();
+                                app.ai_summary_input = entry.ai_summary.clone();
                                 app.skills_input = entry.skills.join(",");
                                 app.date_input =
                                     entry.timestamp.format("%d/%m/%Y").to_string();
@@ -305,11 +313,59 @@ fn run_app<B: Backend>(
                         };
                         save_theme(conn, app.theme).ok();
                     }
+                    KeyCode::Char('g') if matches!(app.tab, AppTab::Add) => {
+                        // Generate AI Summary
+                        if !app.accomplishment_input.is_empty() {
+                            app.ai_summary_input = "Generating...".to_string();
+                            terminal.draw(|f| ui(f, app))?; // Force redraw to show "Generating..."
+                            
+                            let temp_entry = BragEntry {
+                                id: 0,
+                                timestamp: Local::now(),
+                                category: app.category_input.clone(),
+                                accomplishment: app.accomplishment_input.clone(),
+                                action: app.action_input.clone(),
+                                impact: app.impact_input.clone(),
+                                evidence: app.evidence_input.clone(),
+                                ai_summary: String::new(),
+                                skills: app.skills_input.split(',').map(|s| s.trim().to_string()).collect(),
+                            };
+                            
+                            match generate_summary(&temp_entry) {
+                                Ok(summary) => app.ai_summary_input = summary,
+                                Err(e) => app.ai_summary_input = format!("Error: {}", e),
+                            }
+                        }
+                    }
                     _ => {}
                 },
                 InputMode::Editing => match key.code {
+                    KeyCode::Char('g') if key.modifiers.contains(event::KeyModifiers::CONTROL) => {
+                         // Generate AI Summary (Copy of logic above)
+                         if !app.accomplishment_input.is_empty() {
+                            app.ai_summary_input = "Generating...".to_string();
+                            terminal.draw(|f| ui(f, app))?;
+                            
+                            let temp_entry = BragEntry {
+                                id: 0,
+                                timestamp: Local::now(),
+                                category: app.category_input.clone(),
+                                accomplishment: app.accomplishment_input.clone(),
+                                action: app.action_input.clone(),
+                                impact: app.impact_input.clone(),
+                                evidence: app.evidence_input.clone(),
+                                ai_summary: String::new(),
+                                skills: app.skills_input.split(',').map(|s| s.trim().to_string()).collect(),
+                            };
+                            
+                            match generate_summary(&temp_entry) {
+                                Ok(summary) => app.ai_summary_input = summary,
+                                Err(e) => app.ai_summary_input = format!("Error: {}", e),
+                            }
+                        }
+                    }
                     KeyCode::Enter => {
-                        if app.editing_field < 6 {
+                        if app.editing_field < 7 {
                             app.editing_field += 1;
                         } else {
                             // Save entry
@@ -343,6 +399,7 @@ fn run_app<B: Backend>(
                                 action: app.action_input.drain(..).collect(),
                                 impact: app.impact_input.drain(..).collect(),
                                 evidence: app.evidence_input.trim().to_string(),
+                                ai_summary: app.ai_summary_input.trim().to_string(),
                                 skills: skills_list,
                             };
 
@@ -358,6 +415,7 @@ fn run_app<B: Backend>(
                             app.action_input.clear();
                             app.impact_input.clear();
                             app.evidence_input.clear();
+                            app.ai_summary_input.clear();
                             app.skills_input.clear();
                             app.date_input = Local::now().format("%d/%m/%Y").to_string();
                             app.editing_field = 0;
@@ -373,12 +431,10 @@ fn run_app<B: Backend>(
                             3 => app.impact_input.push(c),
                             4 => app.evidence_input.push(c),
                             5 => app.skills_input.push(c),
+                            6 => app.date_input.push(c),
                             _ => {
-                                if c == 'n' || c == 'N' {
-                                    app.date_input = Local::now().format("%d/%m/%Y").to_string();
-                                } else {
-                                    app.date_input.push(c);
-                                }
+                                // 7 is ai_summary
+                                app.ai_summary_input.push(c);
                             }
                         }
                     }
@@ -390,7 +446,8 @@ fn run_app<B: Backend>(
                             3 => { app.impact_input.pop(); }
                             4 => { app.evidence_input.pop(); }
                             5 => { app.skills_input.pop(); }
-                            _ => { app.date_input.pop(); }
+                            6 => { app.date_input.pop(); }
+                            _ => { app.ai_summary_input.pop(); }
                         }
                     }
                     KeyCode::Esc => {
@@ -485,6 +542,8 @@ fn ui(f: &mut Frame, app: &mut App) {
                 footer_text.extend_from_slice(&[
                     " | ".into(),
                     "(i) Insert/Edit".bold().fg(theme.highlight),
+                    " | ".into(),
+                    "(g) Generate Summary".bold().fg(Color::Magenta),
                 ]);
             }
             InputMode::Editing => {
@@ -493,6 +552,8 @@ fn ui(f: &mut Frame, app: &mut App) {
                     "(Esc) Stop".into(),
                     " | ".into(),
                     "(Enter) Next/Save".bold().fg(theme.primary),
+                    " | ".into(),
+                    "(Ctrl+g) Generate Summary".bold().fg(Color::Magenta),
                 ]);
             }
         },
@@ -514,7 +575,7 @@ fn ui(f: &mut Frame, app: &mut App) {
 
 fn draw_list(f: &mut Frame, app: &mut App, area: Rect) {
     let theme = app.theme_colors();
-    let header_cells = ["Date", "Category", "Accomplishment", "Action", "Impact", "Evidence", "Skills"]
+    let header_cells = ["Date", "Category", "Accomplishment", "Action", "Impact", "Evidence", "Summary", "Skills"]
         .iter()
         .map(|h| Cell::from(*h).style(Style::default().fg(theme.primary)));
     let header = Row::new(header_cells)
@@ -532,6 +593,7 @@ fn draw_list(f: &mut Frame, app: &mut App, area: Rect) {
             Cell::from(item.action.clone()),
             Cell::from(item.impact.clone()),
             Cell::from(item.evidence.clone()),
+            Cell::from(item.ai_summary.clone()),
             Cell::from(item.skills.join(", ")).style(Style::default().fg(theme.primary)),
         ];
         Row::new(cells).height(height as u16).bottom_margin(0)
@@ -542,10 +604,11 @@ fn draw_list(f: &mut Frame, app: &mut App, area: Rect) {
         [
             Constraint::Length(12),
             Constraint::Length(15),
-            Constraint::Percentage(25),
+            Constraint::Percentage(20),
             Constraint::Percentage(15),
             Constraint::Percentage(15),
-            Constraint::Length(15),
+            Constraint::Length(10),
+            Constraint::Length(15), // Summary
             Constraint::Max(20),
         ],
     )
@@ -585,13 +648,14 @@ fn draw_add(f: &mut Frame, app: &App, area: Rect) {
         .margin(2)
         .constraints(
             [
-                Constraint::Length(3),
-                Constraint::Length(3),
-                Constraint::Length(3),
-                Constraint::Length(3),
-                Constraint::Length(3),
-                Constraint::Length(3),
-                Constraint::Length(3),
+                Constraint::Length(3), // Accomplishment
+                Constraint::Length(3), // Category
+                Constraint::Length(3), // Action
+                Constraint::Length(3), // Impact
+                Constraint::Length(3), // Evidence
+                Constraint::Length(3), // Skills
+                Constraint::Length(3), // Date
+                Constraint::Length(5), // AI Summary
                 Constraint::Min(0),
             ]
             .as_ref(),
@@ -667,6 +731,19 @@ fn draw_add(f: &mut Frame, app: &App, area: Rect) {
         );
     f.render_widget(date, chunks[6]);
 
+    let ai_summary = Paragraph::new(app.ai_summary_input.as_str())
+        .style(match (app.input_mode.clone(), app.editing_field) {
+            (InputMode::Editing, 7) => Style::default().fg(theme.highlight),
+            _ => Style::default(),
+        })
+        .block(
+            Block::default()
+                .borders(Borders::ALL)
+                .title(" AI Summary (Press 'g' to generate) "),
+        );
+    f.render_widget(ai_summary, chunks[7]);
+
+
     if let InputMode::Editing = app.input_mode {
         let active_chunk = chunks[app.editing_field];
         f.set_cursor(
@@ -678,7 +755,8 @@ fn draw_add(f: &mut Frame, app: &App, area: Rect) {
                     3 => app.impact_input.chars().count(),
                     4 => app.evidence_input.chars().count(),
                     5 => app.skills_input.chars().count(),
-                    _ => app.date_input.chars().count(),
+                    6 => app.date_input.chars().count(),
+                    _ => app.ai_summary_input.chars().count(),
                 }) as u16
                 + 1,
             active_chunk.y + 1,
@@ -689,7 +767,7 @@ fn draw_add(f: &mut Frame, app: &App, area: Rect) {
         .begin_symbol(Some("↑"))
         .end_symbol(Some("↓"));
 
-    let mut scrollbar_state = ScrollbarState::new(7).position(app.editing_field);
+    let mut scrollbar_state = ScrollbarState::new(8).position(app.editing_field);
 
     f.render_stateful_widget(
         scrollbar,

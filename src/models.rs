@@ -41,6 +41,8 @@ pub struct BragEntry {
     pub action: String,
     pub impact: String,
     pub evidence: String,
+    #[serde(default)]
+    pub ai_summary: String,
     pub skills: Vec<String>,
 }
 

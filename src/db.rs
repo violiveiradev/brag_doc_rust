@@ -16,6 +16,12 @@ pub fn init_db() -> Result<Connection> {
         let mut stmt = conn.prepare("PRAGMA table_info(entries)")?;
         let columns: Vec<String> = stmt.query_map([], |row| row.get(1))?
             .collect::<Result<Vec<String>>>()?;
+        
+        // Check for ai_summary column
+        if !columns.contains(&"ai_summary".to_string()) {
+            conn.execute("ALTER TABLE entries ADD COLUMN ai_summary TEXT NOT NULL DEFAULT ''", [])?;
+        }
+
         // Migration from conquest_activity (v1) to accomplishment (v2)
         !columns.is_empty() && !columns.contains(&"accomplishment".to_string())
     };
@@ -70,7 +76,9 @@ pub fn init_db() -> Result<Connection> {
                 accomplishment TEXT NOT NULL,
                 action TEXT NOT NULL,
                 impact TEXT NOT NULL,
+                impact TEXT NOT NULL,
                 evidence TEXT NOT NULL,
+                ai_summary TEXT NOT NULL DEFAULT '',
                 skills TEXT NOT NULL
             )",
             [],
@@ -90,8 +98,8 @@ pub fn init_db() -> Result<Connection> {
 
 pub fn save_entry(conn: &Connection, entry: &BragEntry) -> Result<()> {
     conn.execute(
-        "INSERT INTO entries (timestamp, category, accomplishment, action, impact, evidence, skills) 
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        "INSERT INTO entries (timestamp, category, accomplishment, action, impact, evidence, ai_summary, skills) 
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         params![
             entry.timestamp.to_rfc3339(),
             entry.category,
@@ -99,6 +107,7 @@ pub fn save_entry(conn: &Connection, entry: &BragEntry) -> Result<()> {
             entry.action,
             entry.impact,
             entry.evidence,
+            entry.ai_summary,
             entry.skills.join(",")
         ],
     )?;
@@ -107,7 +116,7 @@ pub fn save_entry(conn: &Connection, entry: &BragEntry) -> Result<()> {
 
 pub fn update_entry(conn: &Connection, entry: &BragEntry) -> Result<()> {
     conn.execute(
-        "UPDATE entries SET timestamp = ?1, category = ?2, accomplishment = ?3, action = ?4, impact = ?5, evidence = ?6, skills = ?7 WHERE id = ?8",
+        "UPDATE entries SET timestamp = ?1, category = ?2, accomplishment = ?3, action = ?4, impact = ?5, evidence = ?6, ai_summary = ?7, skills = ?8 WHERE id = ?9",
         params![
             entry.timestamp.to_rfc3339(),
             entry.category,
@@ -115,6 +124,7 @@ pub fn update_entry(conn: &Connection, entry: &BragEntry) -> Result<()> {
             entry.action,
             entry.impact,
             entry.evidence,
+            entry.ai_summary,
             entry.skills.join(","),
             entry.id as i64
         ],
@@ -148,7 +158,7 @@ pub fn load_theme(conn: &Connection) -> Result<AppTheme> {
 
 pub fn load_entries(conn: &Connection) -> Result<Vec<BragEntry>> {
     let mut stmt = conn.prepare(
-        "SELECT id, timestamp, category, accomplishment, action, impact, evidence, skills 
+        "SELECT id, timestamp, category, accomplishment, action, impact, evidence, ai_summary, skills 
          FROM entries ORDER BY timestamp DESC",
     )?;
     let entries = stmt.query_map([], |row| {
@@ -157,7 +167,7 @@ pub fn load_entries(conn: &Connection) -> Result<Vec<BragEntry>> {
             .map(|dt| dt.with_timezone(&Local))
             .unwrap_or_else(|_| Local::now());
 
-        let skills_str: String = row.get(7)?;
+        let skills_str: String = row.get(8)?;
         let skills = if skills_str.is_empty() {
             vec![]
         } else {
@@ -172,6 +182,7 @@ pub fn load_entries(conn: &Connection) -> Result<Vec<BragEntry>> {
             action: row.get(4)?,
             impact: row.get(5)?,
             evidence: row.get(6)?,
+            ai_summary: row.get(7)?,
             skills,
         })
     })?;
