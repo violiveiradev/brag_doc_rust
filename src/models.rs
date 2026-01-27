@@ -8,6 +8,9 @@ pub enum AppTheme {
     Nord,
     Sunset,
     Dracula,
+    Cyberpunk,
+    Forest,
+    Synthwave,
 }
 
 impl AppTheme {
@@ -18,6 +21,9 @@ impl AppTheme {
             AppTheme::Nord => "Nord",
             AppTheme::Sunset => "Sunset",
             AppTheme::Dracula => "Dracula",
+            AppTheme::Cyberpunk => "Cyberpunk",
+            AppTheme::Forest => "Forest",
+            AppTheme::Synthwave => "Synthwave",
         }
     }
 
@@ -27,6 +33,9 @@ impl AppTheme {
             "Nord" => AppTheme::Nord,
             "Sunset" => AppTheme::Sunset,
             "Dracula" => AppTheme::Dracula,
+            "Cyberpunk" => AppTheme::Cyberpunk,
+            "Forest" => AppTheme::Forest,
+            "Synthwave" => AppTheme::Synthwave,
             _ => AppTheme::Default,
         }
     }

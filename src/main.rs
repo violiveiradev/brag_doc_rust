@@ -136,6 +136,7 @@ impl App {
                 secondary: Color::Yellow,
                 tab_text: Color::White,
                 highlight: Color::Yellow,
+                bg: Color::Reset,
             },
             AppTheme::Matrix => Theme {
                 border: Color::Green,
@@ -143,6 +144,7 @@ impl App {
                 secondary: Color::DarkGray,
                 tab_text: Color::Green,
                 highlight: Color::Green,
+                bg: Color::Black,
             },
             AppTheme::Nord => Theme {
                 border: Color::Rgb(143, 188, 187),
@@ -150,6 +152,7 @@ impl App {
                 secondary: Color::Rgb(129, 161, 193),
                 tab_text: Color::Rgb(216, 222, 233),
                 highlight: Color::Rgb(136, 192, 208),
+                bg: Color::Rgb(46, 52, 64),
             },
             AppTheme::Sunset => Theme {
                 border: Color::Rgb(255, 126, 95),
@@ -157,6 +160,7 @@ impl App {
                 secondary: Color::Rgb(255, 236, 210),
                 tab_text: Color::White,
                 highlight: Color::Rgb(255, 126, 95),
+                bg: Color::Rgb(43, 30, 22),
             },
             AppTheme::Dracula => Theme {
                 border: Color::Rgb(189, 147, 249),
@@ -164,6 +168,31 @@ impl App {
                 secondary: Color::Rgb(80, 250, 123),
                 tab_text: Color::Rgb(248, 248, 242),
                 highlight: Color::Rgb(255, 121, 198),
+                bg: Color::Rgb(40, 42, 54),
+            },
+            AppTheme::Cyberpunk => Theme {
+                border: Color::Rgb(255, 0, 255), // Hot Pink
+                primary: Color::Rgb(0, 255, 255), // Cyan
+                secondary: Color::Rgb(255, 255, 0), // Yellow
+                tab_text: Color::White,
+                highlight: Color::Rgb(255, 0, 255),
+                bg: Color::Rgb(10, 10, 10),
+            },
+            AppTheme::Forest => Theme {
+                border: Color::Rgb(34, 139, 34), // ForestGreen
+                primary: Color::Rgb(144, 238, 144), // LightGreen
+                secondary: Color::Rgb(210, 180, 140), // Tan
+                tab_text: Color::Rgb(245, 245, 220), // Beige
+                highlight: Color::Rgb(34, 139, 34),
+                bg: Color::Rgb(11, 29, 18),
+            },
+            AppTheme::Synthwave => Theme {
+                border: Color::Rgb(103, 58, 183), // Deep Purple
+                primary: Color::Rgb(255, 64, 129), // Pink Accent
+                secondary: Color::Rgb(0, 188, 212), // Cyan
+                tab_text: Color::White,
+                highlight: Color::Rgb(255, 64, 129),
+                bg: Color::Rgb(31, 16, 51),
             },
         }
     }
@@ -175,6 +204,7 @@ struct Theme {
     pub secondary: Color,
     pub tab_text: Color,
     pub highlight: Color,
+    pub bg: Color,
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -340,11 +370,11 @@ fn run_app<B: Backend>(
                         }
                     }
                     KeyCode::Down | KeyCode::Char('j') if matches!(app.tab, AppTab::Settings) => {
-                        app.settings_index = (app.settings_index + 1) % 5;
+                        app.settings_index = (app.settings_index + 1) % 8;
                     }
                     KeyCode::Up | KeyCode::Char('k') if matches!(app.tab, AppTab::Settings) => {
                         if app.settings_index == 0 {
-                            app.settings_index = 4;
+                            app.settings_index = 7;
                         } else {
                             app.settings_index -= 1;
                         }
@@ -356,7 +386,10 @@ fn run_app<B: Backend>(
                                 1 => AppTheme::Matrix,
                                 2 => AppTheme::Nord,
                                 3 => AppTheme::Sunset,
-                                _ => AppTheme::Dracula,
+                                4 => AppTheme::Dracula,
+                                5 => AppTheme::Cyberpunk,
+                                6 => AppTheme::Forest,
+                                _ => AppTheme::Synthwave,
                             };
                             save_theme(conn, app.theme).ok();
                         } else {
@@ -568,13 +601,15 @@ fn run_app<B: Backend>(
 
 fn ui(f: &mut Frame, app: &mut App) {
     let theme = app.theme_colors();
+    let size = f.size();
+    f.render_widget(Block::default().style(Style::default().bg(theme.bg)), size);
+
     let add_title = if app.editing_id.is_some() {
         "[2] Edit"
     } else {
         "[2] Add"
     };
     let titles = vec!["[1] List", add_title, "[3] Stats", "[4] Settings"];
-    let size = f.size();
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .margin(1)
@@ -1097,7 +1132,7 @@ fn draw_settings(f: &mut Frame, app: &App, area: Rect) {
 
 fn draw_theme_settings(f: &mut Frame, app: &App, area: Rect) {
     let theme = app.theme_colors();
-    let themes = vec!["Default", "Matrix", "Nord", "Sunset", "Dracula"];
+    let themes = vec!["Default", "Matrix", "Nord", "Sunset", "Dracula", "Cyberpunk", "Forest", "Synthwave"];
 
     let rows: Vec<Row> = themes
         .iter()
