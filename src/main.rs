@@ -5,9 +5,10 @@ mod models;
 use crate::api::generate_summary;
 
 use crate::db::{
-    delete_entry, init_db, load_entries, load_theme, save_entry, save_theme, update_entry,
+    delete_entry, init_db, load_ai_settings, load_entries, load_theme, save_ai_settings, save_entry,
+    save_theme, update_entry,
 };
-use crate::models::{AppTheme, BragEntry};
+use crate::models::{AiProvider, AiSettings, AppTheme, BragEntry};
 use chrono::{Local, TimeZone};
 use crossterm::{
     event::{self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode},
@@ -58,6 +59,8 @@ struct App {
     theme: AppTheme,
     settings_index: usize,
     show_detail: bool,
+    ai_settings: AiSettings,
+    settings_tab: usize, // 0: Theme, 1: AI
 }
 
 impl App {
@@ -84,6 +87,8 @@ impl App {
             theme: AppTheme::Default,
             settings_index: 0,
             show_detail: false,
+            ai_settings: AiSettings::default(),
+            settings_tab: 0,
         }
     }
 
@@ -198,8 +203,10 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let entries = load_entries(&conn)?;
     let theme = load_theme(&conn).unwrap_or(AppTheme::Default);
+    let ai_settings = load_ai_settings(&conn).unwrap_or_default();
     let mut app = App::new(entries);
     app.theme = theme;
+    app.ai_settings = ai_settings;
 
     let res = run_app(&mut terminal, &mut app, &conn);
 
@@ -322,14 +329,22 @@ fn run_app<B: Backend>(
                         }
                     }
                     KeyCode::Enter if matches!(app.tab, AppTab::Settings) => {
-                        app.theme = match app.settings_index {
-                            0 => AppTheme::Default,
-                            1 => AppTheme::Matrix,
-                            2 => AppTheme::Nord,
-                            3 => AppTheme::Sunset,
-                            _ => AppTheme::Dracula,
-                        };
-                        save_theme(conn, app.theme).ok();
+                        if app.settings_tab == 0 {
+                            app.theme = match app.settings_index {
+                                0 => AppTheme::Default,
+                                1 => AppTheme::Matrix,
+                                2 => AppTheme::Nord,
+                                3 => AppTheme::Sunset,
+                                _ => AppTheme::Dracula,
+                            };
+                            save_theme(conn, app.theme).ok();
+                        } else {
+                            app.input_mode = InputMode::Editing;
+                        }
+                    }
+                    KeyCode::Tab if matches!(app.tab, AppTab::Settings) => {
+                        app.settings_tab = (app.settings_tab + 1) % 2;
+                        app.settings_index = 0;
                     }
                     KeyCode::Char('g') if matches!(app.tab, AppTab::Add) => {
                         // Generate AI Summary
@@ -349,7 +364,7 @@ fn run_app<B: Backend>(
                                 skills: app.skills_input.split(',').map(|s| s.trim().to_string()).collect(),
                             };
                             
-                            match generate_summary(&temp_entry) {
+                            match generate_summary(&temp_entry, &app.ai_settings) {
                                 Ok(summary) => app.ai_summary_input = summary,
                                 Err(e) => app.ai_summary_input = format!("Error: {}", e),
                             }
@@ -357,129 +372,173 @@ fn run_app<B: Backend>(
                     }
                     _ => {}
                 },
-                InputMode::Editing => match key.code {
-                    KeyCode::Char('g') if key.modifiers.contains(event::KeyModifiers::CONTROL) => {
-                         // Generate AI Summary (Copy of logic above)
-                         if !app.accomplishment_input.is_empty() {
-                            app.ai_summary_input = "Generating...".to_string();
-                            terminal.draw(|f| ui(f, app))?;
-                            
-                            let temp_entry = BragEntry {
-                                id: 0,
-                                timestamp: Local::now(),
-                                category: app.category_input.clone(),
-                                accomplishment: app.accomplishment_input.clone(),
-                                action: app.action_input.clone(),
-                                impact: app.impact_input.clone(),
-                                evidence: app.evidence_input.clone(),
-                                ai_summary: String::new(),
-                                skills: app.skills_input.split(',').map(|s| s.trim().to_string()).collect(),
-                            };
-                            
-                            match generate_summary(&temp_entry) {
-                                Ok(summary) => app.ai_summary_input = summary,
-                                Err(e) => app.ai_summary_input = format!("Error: {}", e),
+                InputMode::Editing => {
+                    if matches!(app.tab, AppTab::Settings) {
+                         match key.code {
+                            KeyCode::Esc => {
+                                // If cancelling in settings, reload from DB to discard changes
+                                if let Ok(s) = load_ai_settings(conn) {
+                                    app.ai_settings = s;
+                                }
+                                app.input_mode = InputMode::Normal;
                             }
-                        }
-                    }
-                    KeyCode::Enter => {
-                        if app.editing_field < 7 {
-                            app.editing_field += 1;
-                        } else {
-                            // Save entry
-                            let skills_list = if app.skills_input.is_empty() {
-                                vec![]
-                            } else {
-                                app.skills_input
-                                    .split(',')
-                                    .map(|s| s.trim().to_string())
-                                    .collect()
-                            };
+                            KeyCode::Enter => {
+                                // In settings, Enter in editing mode saves and returns to normal
+                                save_ai_settings(conn, &app.ai_settings).ok();
+                                app.input_mode = InputMode::Normal;
+                            }
+                            KeyCode::Char(c) => {
+                                match app.settings_index {
+                                    0 => {
+                                        // Toggle provider
+                                        app.ai_settings.provider = if matches!(app.ai_settings.provider, AiProvider::DeepSeek) {
+                                            AiProvider::Ollama
+                                        } else {
+                                            AiProvider::DeepSeek
+                                        };
+                                    }
+                                    1 => app.ai_settings.deepseek_api_key.push(c),
+                                    2 => app.ai_settings.ollama_url.push(c),
+                                    3 => app.ai_settings.ollama_model.push(c),
+                                    _ => {}
+                                }
+                            }
+                            KeyCode::Backspace => {
+                                match app.settings_index {
+                                    1 => { app.ai_settings.deepseek_api_key.pop(); }
+                                    2 => { app.ai_settings.ollama_url.pop(); }
+                                    3 => { app.ai_settings.ollama_model.pop(); }
+                                    _ => {}
+                                }
+                            }
+                            _ => {}
+                         }
+                    } else {
+                        match key.code {
+                            KeyCode::Char('g') if key.modifiers.contains(event::KeyModifiers::CONTROL) => {
+                                // Generate AI Summary (Copy of logic above)
+                                if !app.accomplishment_input.is_empty() {
+                                    app.ai_summary_input = "Generating...".to_string();
+                                    terminal.draw(|f| ui(f, app))?;
+                                    
+                                    let temp_entry = BragEntry {
+                                        id: 0,
+                                        timestamp: Local::now(),
+                                        category: app.category_input.clone(),
+                                        accomplishment: app.accomplishment_input.clone(),
+                                        action: app.action_input.clone(),
+                                        impact: app.impact_input.clone(),
+                                        evidence: app.evidence_input.clone(),
+                                        ai_summary: String::new(),
+                                        skills: app.skills_input.split(',').map(|s| s.trim().to_string()).collect(),
+                                    };
+                                    
+                                    match generate_summary(&temp_entry, &app.ai_settings) {
+                                        Ok(summary) => app.ai_summary_input = summary,
+                                        Err(e) => app.ai_summary_input = format!("Error: {}", e),
+                                    }
+                                }
+                            }
+                            KeyCode::Enter => {
+                                if app.editing_field < 7 {
+                                    app.editing_field += 1;
+                                } else {
+                                    // Save entry
+                                    let skills_list = if app.skills_input.is_empty() {
+                                        vec![]
+                                    } else {
+                                        app.skills_input
+                                            .split(',')
+                                            .map(|s| s.trim().to_string())
+                                            .collect()
+                                    };
 
-                            // Parse date
-                            let timestamp = if app.date_input.trim().is_empty() {
-                                Local::now()
-                            } else {
-                                chrono::NaiveDate::parse_from_str(
-                                    &app.date_input,
-                                    "%d/%m/%Y",
-                                )
-                                .map(|nd| nd.and_hms_opt(0, 0, 0).unwrap())
-                                .map(|ndt| Local.from_local_datetime(&ndt).unwrap())
-                                .unwrap_or_else(|_| Local::now())
-                            };
+                                    // Parse date
+                                    let timestamp = if app.date_input.trim().is_empty() {
+                                        Local::now()
+                                    } else {
+                                        chrono::NaiveDate::parse_from_str(
+                                            &app.date_input,
+                                            "%d/%m/%Y",
+                                        )
+                                        .map(|nd| nd.and_hms_opt(0, 0, 0).unwrap())
+                                        .map(|ndt| Local.from_local_datetime(&ndt).unwrap())
+                                        .unwrap_or_else(|_| Local::now())
+                                    };
 
-                            let entry_data = BragEntry {
-                                id: app.editing_id.unwrap_or(0),
-                                timestamp,
-                                category: app.category_input.trim().to_string(),
-                                accomplishment: app.accomplishment_input.drain(..).collect(),
-                                action: app.action_input.drain(..).collect(),
-                                impact: app.impact_input.drain(..).collect(),
-                                evidence: app.evidence_input.trim().to_string(),
-                                ai_summary: app.ai_summary_input.trim().to_string(),
-                                skills: skills_list,
-                            };
+                                    let entry_data = BragEntry {
+                                        id: app.editing_id.unwrap_or(0),
+                                        timestamp,
+                                        category: app.category_input.trim().to_string(),
+                                        accomplishment: app.accomplishment_input.drain(..).collect(),
+                                        action: app.action_input.drain(..).collect(),
+                                        impact: app.impact_input.drain(..).collect(),
+                                        evidence: app.evidence_input.trim().to_string(),
+                                        ai_summary: app.ai_summary_input.trim().to_string(),
+                                        skills: skills_list,
+                                    };
 
-                            if app.editing_id.is_some() {
-                                update_entry(conn, &entry_data).ok();
+                                    if app.editing_id.is_some() {
+                                        update_entry(conn, &entry_data).ok();
+                                        app.editing_id = None;
+                                    } else {
+                                        save_entry(conn, &entry_data).ok();
+                                    }
+
+                                    app.entries = load_entries(conn).unwrap_or_default();
+                                    app.category_input.clear();
+                                    app.action_input.clear();
+                                    app.impact_input.clear();
+                                    app.evidence_input.clear();
+                                    app.ai_summary_input.clear();
+                                    app.skills_input.clear();
+                                    app.date_input = Local::now().format("%d/%m/%Y").to_string();
+                                    app.editing_field = 0;
+                                    app.input_mode = InputMode::Normal;
+                                    app.tab = AppTab::List;
+                                }
+                            }
+                            KeyCode::Char(c) => {
+                                match app.editing_field {
+                                    0 => app.accomplishment_input.push(c),
+                                    1 => app.category_input.push(c),
+                                    2 => app.action_input.push(c),
+                                    3 => app.impact_input.push(c),
+                                    4 => app.evidence_input.push(c),
+                                    5 => app.skills_input.push(c),
+                                    6 => app.date_input.push(c),
+                                    _ => {
+                                        // 7 is ai_summary
+                                        app.ai_summary_input.push(c);
+                                    }
+                                }
+                            }
+                            KeyCode::Backspace => {
+                                match app.editing_field {
+                                    0 => { app.accomplishment_input.pop(); }
+                                    1 => { app.category_input.pop(); }
+                                    2 => { app.action_input.pop(); }
+                                    3 => { app.impact_input.pop(); }
+                                    4 => { app.evidence_input.pop(); }
+                                    5 => { app.skills_input.pop(); }
+                                    6 => { app.date_input.pop(); }
+                                    _ => { app.ai_summary_input.pop(); }
+                                }
+                            }
+                            KeyCode::Esc => {
+                                app.input_mode = InputMode::Normal;
                                 app.editing_id = None;
-                            } else {
-                                save_entry(conn, &entry_data).ok();
+                                app.accomplishment_input.clear();
+                                app.category_input.clear();
+                                app.action_input.clear();
+                                app.impact_input.clear();
+                                app.evidence_input.clear();
+                                app.skills_input.clear();
+                                app.date_input = Local::now().format("%d/%m/%Y").to_string();
                             }
-
-                            app.entries = load_entries(conn).unwrap_or_default();
-                            app.category_input.clear();
-                            app.action_input.clear();
-                            app.impact_input.clear();
-                            app.evidence_input.clear();
-                            app.ai_summary_input.clear();
-                            app.skills_input.clear();
-                            app.date_input = Local::now().format("%d/%m/%Y").to_string();
-                            app.editing_field = 0;
-                            app.input_mode = InputMode::Normal;
-                            app.tab = AppTab::List;
+                            _ => {}
                         }
                     }
-                    KeyCode::Char(c) => {
-                        match app.editing_field {
-                            0 => app.accomplishment_input.push(c),
-                            1 => app.category_input.push(c),
-                            2 => app.action_input.push(c),
-                            3 => app.impact_input.push(c),
-                            4 => app.evidence_input.push(c),
-                            5 => app.skills_input.push(c),
-                            6 => app.date_input.push(c),
-                            _ => {
-                                // 7 is ai_summary
-                                app.ai_summary_input.push(c);
-                            }
-                        }
-                    }
-                    KeyCode::Backspace => {
-                        match app.editing_field {
-                            0 => { app.accomplishment_input.pop(); }
-                            1 => { app.category_input.pop(); }
-                            2 => { app.action_input.pop(); }
-                            3 => { app.impact_input.pop(); }
-                            4 => { app.evidence_input.pop(); }
-                            5 => { app.skills_input.pop(); }
-                            6 => { app.date_input.pop(); }
-                            _ => { app.ai_summary_input.pop(); }
-                        }
-                    }
-                    KeyCode::Esc => {
-                        app.input_mode = InputMode::Normal;
-                        app.editing_id = None;
-                        app.accomplishment_input.clear();
-                        app.category_input.clear();
-                        app.action_input.clear();
-                        app.impact_input.clear();
-                        app.evidence_input.clear();
-                        app.skills_input.clear();
-                        app.date_input = Local::now().format("%d/%m/%Y").to_string();
-                    }
-                    _ => {}
                 },
             }
         }
@@ -590,7 +649,9 @@ fn ui(f: &mut Frame, app: &mut App) {
                 " | ".into(),
                 "(↑/↓) Navigate".into(),
                 " | ".into(),
-                "(Enter) Select Theme".bold().fg(theme.highlight),
+                if app.settings_tab == 0 { "(Enter) Select Theme" } else { "(Enter) Edit Setting" }.bold().fg(theme.highlight),
+                " | ".into(),
+                "(Tab) Switch Tab".into(),
             ]);
         }
         _ => {}
@@ -983,6 +1044,28 @@ fn draw_stats(f: &mut Frame, app: &App, area: Rect) {
 
 fn draw_settings(f: &mut Frame, app: &App, area: Rect) {
     let theme = app.theme_colors();
+    let chunks = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Length(3), Constraint::Min(0)])
+        .split(area);
+
+    let titles = vec![" Theme ", " AI Settings "];
+    let tabs = Tabs::new(titles)
+        .block(Block::default().borders(Borders::BOTTOM))
+        .select(app.settings_tab)
+        .style(Style::default().fg(theme.primary))
+        .highlight_style(Style::default().fg(theme.highlight).add_modifier(Modifier::BOLD));
+    f.render_widget(tabs, chunks[0]);
+
+    if app.settings_tab == 0 {
+        draw_theme_settings(f, app, chunks[1]);
+    } else {
+        draw_ai_settings(f, app, chunks[1]);
+    }
+}
+
+fn draw_theme_settings(f: &mut Frame, app: &App, area: Rect) {
+    let theme = app.theme_colors();
     let themes = vec!["Default", "Matrix", "Nord", "Sunset", "Dracula"];
 
     let rows: Vec<Row> = themes
@@ -1010,17 +1093,82 @@ fn draw_settings(f: &mut Frame, app: &App, area: Rect) {
         .style(Style::default().fg(theme.tab_text));
 
     f.render_widget(t, area);
+}
 
-    let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
-        .begin_symbol(Some("↑"))
-        .end_symbol(Some("↓"));
-    let mut scrollbar_state = ScrollbarState::new(themes.len()).position(app.settings_index);
-    f.render_stateful_widget(
-        scrollbar,
-        area.inner(&ratatui::layout::Margin {
-            vertical: 1,
-            horizontal: 0,
-        }),
-        &mut scrollbar_state,
-    );
+fn draw_ai_settings(f: &mut Frame, app: &App, area: Rect) {
+    let theme = app.theme_colors();
+    let settings_chunks = Layout::default()
+        .direction(Direction::Vertical)
+        .margin(1)
+        .constraints([
+            Constraint::Length(3), // Provider
+            Constraint::Length(3), // DeepSeek Key
+            Constraint::Length(3), // Ollama URL
+            Constraint::Length(3), // Ollama Model
+            Constraint::Min(0),
+        ])
+        .split(area);
+
+    let provider_style = if app.settings_index == 0 && matches!(app.input_mode, InputMode::Editing) {
+        Style::default().fg(theme.highlight)
+    } else if app.settings_index == 0 {
+        Style::default().fg(theme.secondary)
+    } else {
+        Style::default()
+    };
+    let provider = Paragraph::new(app.ai_settings.provider.as_str())
+        .style(provider_style)
+        .block(Block::default().borders(Borders::ALL).title(" AI Provider (Press any key to toggle in Edit mode) "));
+    f.render_widget(provider, settings_chunks[0]);
+
+    let ds_style = if app.settings_index == 1 && matches!(app.input_mode, InputMode::Editing) {
+        Style::default().fg(theme.highlight)
+    } else if app.settings_index == 1 {
+        Style::default().fg(theme.secondary)
+    } else {
+        Style::default()
+    };
+    let masked_key: String = app.ai_settings.deepseek_api_key.chars().map(|_| '*').collect();
+    let ds_key = Paragraph::new(masked_key)
+        .style(ds_style)
+        .block(Block::default().borders(Borders::ALL).title(" DeepSeek API Key "));
+    f.render_widget(ds_key, settings_chunks[1]);
+
+    let url_style = if app.settings_index == 2 && matches!(app.input_mode, InputMode::Editing) {
+        Style::default().fg(theme.highlight)
+    } else if app.settings_index == 2 {
+        Style::default().fg(theme.secondary)
+    } else {
+        Style::default()
+    };
+    let url = Paragraph::new(app.ai_settings.ollama_url.as_str())
+        .style(url_style)
+        .block(Block::default().borders(Borders::ALL).title(" Ollama Base URL "));
+    f.render_widget(url, settings_chunks[2]);
+
+    let model_style = if app.settings_index == 3 && matches!(app.input_mode, InputMode::Editing) {
+        Style::default().fg(theme.highlight)
+    } else if app.settings_index == 3 {
+        Style::default().fg(theme.secondary)
+    } else {
+        Style::default()
+    };
+    let model = Paragraph::new(app.ai_settings.ollama_model.as_str())
+        .style(model_style)
+        .block(Block::default().borders(Borders::ALL).title(" Ollama Model Name "));
+    f.render_widget(model, settings_chunks[3]);
+    
+    // Set cursor for AI settings
+    if let InputMode::Editing = app.input_mode {
+        if app.settings_tab == 1 {
+            let active_chunk = settings_chunks[app.settings_index];
+            let cx = match app.settings_index {
+                1 => app.ai_settings.deepseek_api_key.chars().count() as u16,
+                2 => app.ai_settings.ollama_url.chars().count() as u16,
+                3 => app.ai_settings.ollama_model.chars().count() as u16,
+                _ => 0,
+            };
+            f.set_cursor(active_chunk.x + cx + 1, active_chunk.y + 1);
+        }
+    }
 }

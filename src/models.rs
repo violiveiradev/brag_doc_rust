@@ -46,7 +46,48 @@ pub struct BragEntry {
     pub skills: Vec<String>,
 }
 
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
+pub enum AiProvider {
+    DeepSeek,
+    Ollama,
+}
+
+impl AiProvider {
+    pub fn as_str(&self) -> &str {
+        match self {
+            AiProvider::DeepSeek => "DeepSeek",
+            AiProvider::Ollama => "Ollama",
+        }
+    }
+
+    pub fn from_str(s: &str) -> Self {
+        match s {
+            "Ollama" => AiProvider::Ollama,
+            _ => AiProvider::DeepSeek,
+        }
+    }
+}
+
 #[derive(Debug, Serialize, Deserialize, Default)]
 pub struct BragStore {
     pub entries: Vec<BragEntry>,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct AiSettings {
+    pub provider: AiProvider,
+    pub deepseek_api_key: String,
+    pub ollama_url: String,
+    pub ollama_model: String,
+}
+
+impl Default for AiSettings {
+    fn default() -> Self {
+        Self {
+            provider: AiProvider::DeepSeek,
+            deepseek_api_key: String::new(),
+            ollama_url: "http://localhost:11434".to_string(),
+            ollama_model: "llama3".to_string(),
+        }
+    }
 }

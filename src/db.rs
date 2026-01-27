@@ -1,4 +1,4 @@
-use crate::models::{AppTheme, BragEntry};
+use crate::models::{AiProvider, AiSettings, AppTheme, BragEntry};
 use chrono::{DateTime, Local};
 use rusqlite::{Connection, Result, params};
 use std::path::PathBuf;
@@ -154,6 +154,48 @@ pub fn load_theme(conn: &Connection) -> Result<AppTheme> {
     } else {
         Ok(AppTheme::Default)
     }
+}
+
+pub fn save_ai_settings(conn: &Connection, settings: &AiSettings) -> Result<()> {
+    conn.execute(
+        "INSERT OR REPLACE INTO settings (key, value) VALUES ('ai_provider', ?1)",
+        params![settings.provider.as_str()],
+    )?;
+    conn.execute(
+        "INSERT OR REPLACE INTO settings (key, value) VALUES ('deepseek_api_key', ?1)",
+        params![settings.deepseek_api_key],
+    )?;
+    conn.execute(
+        "INSERT OR REPLACE INTO settings (key, value) VALUES ('ollama_url', ?1)",
+        params![settings.ollama_url],
+    )?;
+    conn.execute(
+        "INSERT OR REPLACE INTO settings (key, value) VALUES ('ollama_model', ?1)",
+        params![settings.ollama_model],
+    )?;
+    Ok(())
+}
+
+pub fn load_ai_settings(conn: &Connection) -> Result<AiSettings> {
+    let mut settings = AiSettings::default();
+
+    let mut stmt = conn.prepare("SELECT key, value FROM settings")?;
+    let rows = stmt.query_map([], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+    })?;
+
+    for row in rows {
+        let (key, value) = row?;
+        match key.as_str() {
+            "ai_provider" => settings.provider = AiProvider::from_str(&value),
+            "deepseek_api_key" => settings.deepseek_api_key = value,
+            "ollama_url" => settings.ollama_url = value,
+            "ollama_model" => settings.ollama_model = value,
+            _ => {}
+        }
+    }
+
+    Ok(settings)
 }
 
 pub fn load_entries(conn: &Connection) -> Result<Vec<BragEntry>> {
