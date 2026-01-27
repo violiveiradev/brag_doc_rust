@@ -1,4 +1,4 @@
-use crate::models::{AiProvider, AiSettings, AppTheme, BragEntry};
+use crate::models::{AiProvider, AiSettings, AppTheme, BragEntry, BragStore};
 use chrono::{DateTime, Local};
 use rusqlite::{Connection, Result, params};
 use std::path::PathBuf;
@@ -234,4 +234,22 @@ pub fn load_entries(conn: &Connection) -> Result<Vec<BragEntry>> {
         result.push(entry?);
     }
     Ok(result)
+}
+pub fn export_entries_to_json(conn: &Connection, path: &str) -> std::result::Result<(), Box<dyn std::error::Error>> {
+    let entries = load_entries(conn)?;
+    let store = BragStore { entries };
+    let json = serde_json::to_string_pretty(&store)?;
+    std::fs::write(path, json)?;
+    Ok(())
+}
+
+pub fn import_entries_from_json(conn: &Connection, path: &str) -> std::result::Result<usize, Box<dyn std::error::Error>> {
+    let content = std::fs::read_to_string(path)?;
+    let store: BragStore = serde_json::from_str(&content)?;
+    let mut count = 0;
+    for entry in store.entries {
+        save_entry(conn, &entry)?;
+        count += 1;
+    }
+    Ok(count)
 }

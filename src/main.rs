@@ -5,8 +5,8 @@ mod models;
 use crate::api::generate_summary;
 
 use crate::db::{
-    delete_entry, init_db, load_ai_settings, load_entries, load_theme, save_ai_settings, save_entry,
-    save_theme, update_entry,
+    delete_entry, export_entries_to_json, import_entries_from_json, init_db, load_ai_settings,
+    load_entries, load_theme, save_ai_settings, save_entry, save_theme, update_entry,
 };
 use crate::models::{AiProvider, AiSettings, AppTheme, BragEntry};
 use chrono::{Local, TimeZone};
@@ -61,6 +61,7 @@ struct App {
     show_detail: bool,
     ai_settings: AiSettings,
     settings_tab: usize, // 0: Theme, 1: AI
+    notification: String,
 }
 
 impl App {
@@ -89,6 +90,7 @@ impl App {
             show_detail: false,
             ai_settings: AiSettings::default(),
             settings_tab: 0,
+            notification: String::new(),
         }
     }
 
@@ -249,7 +251,26 @@ fn run_app<B: Backend>(
                     }
                     KeyCode::Enter if matches!(app.tab, AppTab::List) => {
                         app.show_detail = !app.show_detail;
+                        app.notification.clear();
                     } 
+                    KeyCode::Char('X') if matches!(app.tab, AppTab::List) => {
+                        match export_entries_to_json(conn, "brag_export.json") {
+                            Ok(_) => app.notification = "Exported to brag_export.json".to_string(),
+                            Err(e) => app.notification = format!("Export Error: {}", e),
+                        }
+                    }
+                    KeyCode::Char('M') if matches!(app.tab, AppTab::List) => {
+                        match import_entries_from_json(conn, "brag_export.json") {
+                            Ok(count) => {
+                                app.notification = format!("Imported {} entries", count);
+                                app.entries = load_entries(conn).unwrap_or_default();
+                                if !app.entries.is_empty() {
+                                    app.table_state.select(Some(0));
+                                }
+                            }
+                            Err(e) => app.notification = format!("Import Error: {}", e),
+                        }
+                    }
                     KeyCode::Char('1') => app.tab = AppTab::List,
                     KeyCode::Char('2') => {
                         app.tab = AppTab::Add;
@@ -622,6 +643,10 @@ fn ui(f: &mut Frame, app: &mut App) {
                 "(e) Edit".bold().fg(theme.secondary),
                 " | ".into(),
                 "(x) Remove".bold().fg(Color::Red),
+                " | ".into(),
+                "(Shift+x) Export".bold().fg(Color::Blue),
+                " | ".into(),
+                "(Shift+m) Import".bold().fg(Color::Green),
             ]);
         }
         AppTab::Add => match app.input_mode {
@@ -657,8 +682,14 @@ fn ui(f: &mut Frame, app: &mut App) {
         _ => {}
     }
 
-    let footer =
-        Paragraph::new(Line::from(footer_text)).alignment(ratatui::layout::Alignment::Center);
+    let footer = if !app.notification.is_empty() {
+        Paragraph::new(Line::from(vec![
+            " Notification: ".bold().fg(theme.highlight),
+            app.notification.clone().into(),
+        ])).alignment(ratatui::layout::Alignment::Center)
+    } else {
+        Paragraph::new(Line::from(footer_text)).alignment(ratatui::layout::Alignment::Center)
+    };
     f.render_widget(footer, chunks[2]);
 }
 
