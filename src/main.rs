@@ -22,10 +22,12 @@ use ratatui::{
     style::{Color, Modifier, Style, Stylize},
     text::Line,
     widgets::{
-        Block, Borders, Cell, Paragraph, Row, Scrollbar, ScrollbarOrientation, ScrollbarState,
-        Table, TableState, Tabs, Clear, Wrap,
+        canvas::{Canvas, Context},
+        BarChart, Block, Borders, Cell, Chart, Clear, Dataset, GraphType, Paragraph, Row,
+        Scrollbar, ScrollbarOrientation, ScrollbarState, Table, TableState, Tabs, Wrap,
     },
 };
+use ratatui::symbols;
 use std::{collections::HashMap, error::Error, io};
 
 #[derive(Clone)]
@@ -1057,55 +1059,180 @@ fn draw_add(f: &mut Frame, app: &App, area: Rect) {
 
 fn draw_stats(f: &mut Frame, app: &App, area: Rect) {
     let theme = app.theme_colors();
-    let mut counts = HashMap::new();
-    for entry in &app.entries {
-        if !entry.category.is_empty() {
-            *counts.entry(entry.category.clone()).or_insert(0) += 1;
-        }
+
+    if app.entries.is_empty() {
+        let p = Paragraph::new("No data available yet. Start by adding some accomplishments!")
+            .style(Style::default().fg(theme.secondary))
+            .alignment(ratatui::layout::Alignment::Center)
+            .block(
+                Block::default()
+                    .borders(Borders::ALL)
+                    .border_style(Style::default().fg(theme.border))
+                    .title(" Performance Analytics "),
+            );
+        f.render_widget(p, area);
+        return;
     }
 
-    let mut stats_text = vec![
-        ratatui::text::Line::from(vec![
+    // Main layout: Top (Title/Total), Middle (Bar + Line), Bottom (Pie/Skills)
+    let main_chunks = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(3), // Summary
+            Constraint::Percentage(45), // Bar Chart & Line Graph
+            Constraint::Min(0), // Skills Chart
+        ])
+        .split(area);
+
+    // Summary Header
+    let total_entries = app.entries.len();
+    let summary = Paragraph::new(vec![
+        Line::from(vec![
             "Total Accomplishments: ".into(),
-            app.entries.len().to_string().bold().cyan(),
-        ]),
-        ratatui::text::Line::from(""),
-        ratatui::text::Line::from("Accomplishments by Pillar/Category:".bold().fg(theme.primary)),
-        ratatui::text::Line::from(""),
-    ];
+            total_entries.to_string().bold().fg(theme.primary),
+            " | ".into(),
+            "Tracked Skills: ".into(),
+            app.entries.iter().flat_map(|e| &e.skills).count().to_string().bold().fg(theme.secondary),
+        ])
+    ])
+    .alignment(ratatui::layout::Alignment::Center)
+    .block(Block::default().borders(Borders::BOTTOM).border_style(Style::default().fg(theme.primary)));
+    f.render_widget(summary, main_chunks[0]);
 
-    let mut sorted_counts: Vec<_> = counts.into_iter().collect();
-    sorted_counts.sort_by(|a, b| b.1.cmp(&a.1));
+    // Middle Row: Bar Chart (Categories) vs Line Graph (Time)
+    let mid_chunks = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
+        .split(main_chunks[1]);
 
-    for (cat, count) in sorted_counts.iter() {
-        stats_text.push(ratatui::text::Line::from(vec![
-            format!("{}: ", cat).fg(theme.secondary),
-            count.to_string().into(),
+    // 1. Bar Chart: Categories
+    let mut category_counts = HashMap::new();
+    for entry in &app.entries {
+        if !entry.category.is_empty() {
+            *category_counts.entry(entry.category.clone()).or_insert(0) += 1;
+        }
+    }
+    let mut sorted_cats: Vec<_> = category_counts.into_iter().collect();
+    sorted_cats.sort_by(|a, b| b.1.cmp(&a.1));
+    let bar_data: Vec<(&str, u64)> = sorted_cats.iter().map(|(c, count)| (c.as_str(), *count as u64)).collect();
+
+    let bar_chart = BarChart::default()
+        .block(Block::default().title(" Categories Distribution ").borders(Borders::ALL))
+        .data(&bar_data)
+        .bar_width(10)
+        .bar_gap(2)
+        .bar_style(Style::default().fg(theme.primary))
+        .value_style(Style::default().fg(Color::Black).bg(theme.primary).add_modifier(Modifier::BOLD));
+    f.render_widget(bar_chart, mid_chunks[0]);
+
+    // 2. Line Graph: Activity Over Time (Mental Count by Month)
+    let mut date_counts: HashMap<String, u64> = HashMap::new();
+    for entry in &app.entries {
+        let month_key = entry.timestamp.format("%Y-%m").to_string();
+        *date_counts.entry(month_key).or_insert(0) += 1;
+    }
+    let mut sorted_dates: Vec<_> = date_counts.into_iter().collect();
+    sorted_dates.sort(); // Sort by key string (YYYY-MM)
+    
+    let dataset_data: Vec<(f64, f64)> = sorted_dates.iter().enumerate()
+        .map(|(i, &(_, count))| (i as f64, count as f64))
+        .collect();
+
+    let max_y = sorted_dates.iter().map(|&(_, count)| count).max().unwrap_or(1) as f64;
+
+    let dataset = Dataset::default()
+        .name("Accomplishments")
+        .marker(symbols::Marker::Braille)
+        .graph_type(GraphType::Line)
+        .style(Style::default().fg(theme.highlight))
+        .data(&dataset_data);
+
+    let chart = Chart::new(vec![dataset])
+        .block(Block::default().title(" Progress Over Time (Monthly) ").borders(Borders::ALL))
+        .x_axis(ratatui::widgets::Axis::default()
+            .title("Time (Months)")
+            .style(Style::default().fg(theme.primary))
+            .bounds([0.0, dataset_data.len() as f64])
+            .labels(vec!["Start".into(), format!("{}m", sorted_dates.len()).into()]))
+        .y_axis(ratatui::widgets::Axis::default()
+            .title("Volume")
+            .style(Style::default().fg(theme.primary))
+            .bounds([0.0, max_y + 1.0])
+            .labels(vec!["0".into(), max_y.to_string().into()]));
+    f.render_widget(chart, mid_chunks[1]);
+
+    // Bottom Row: Pie Chart (Skills) + Legend
+    let bottom_chunks = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([Constraint::Percentage(60), Constraint::Percentage(40)])
+        .split(main_chunks[2]);
+
+    let mut skill_counts = HashMap::new();
+    for entry in &app.entries {
+        for skill in &entry.skills {
+            if !skill.trim().is_empty() {
+                *skill_counts.entry(skill.to_lowercase().trim().to_string()).or_insert(0) += 1;
+            }
+        }
+    }
+    let mut sorted_skills: Vec<_> = skill_counts.into_iter().collect();
+    sorted_skills.sort_by(|a, b| b.1.cmp(&a.1));
+    let top_skills = sorted_skills.into_iter().take(5).collect::<Vec<_>>();
+    let total_top_skills: u64 = top_skills.iter().map(|(_, c)| c).sum();
+
+    let colors = [Color::Cyan, Color::Magenta, Color::Yellow, Color::Green, Color::Blue];
+
+    let canvas = Canvas::default()
+        .block(Block::default().title(" Skill Distribution ").borders(Borders::ALL))
+        .x_bounds([-10.0, 10.0])
+        .y_bounds([-10.0, 10.0])
+        .paint(|ctx: &mut Context| {
+            let mut start_angle = 0.0;
+            
+            for (i, (_, count)) in top_skills.iter().enumerate() {
+                let sweep = (*count as f64 / total_top_skills as f64) * 360.0;
+                let color = colors[i % colors.len()];
+                
+                let steps = 30;
+                for step in 0..steps {
+                    let a1 = (start_angle + (step as f64 / steps as f64) * sweep).to_radians();
+                    let a2 = (start_angle + ((step + 1) as f64 / steps as f64) * sweep).to_radians();
+                    
+                    let x1 = a1.cos() * 8.0;
+                    let y1 = a1.sin() * 8.0;
+                    let x2 = a2.cos() * 8.0;
+                    let y2 = a2.sin() * 8.0;
+                    
+                    ctx.draw(&ratatui::widgets::canvas::Line { x1, y1, x2, y2, color });
+                    
+                    if step == 0 {
+                        ctx.draw(&ratatui::widgets::canvas::Line { x1: 0.0, y1: 0.0, x2: x1, y2: y1, color });
+                    }
+                    if step == steps - 1 {
+                        ctx.draw(&ratatui::widgets::canvas::Line { x1: 0.0, y1: 0.0, x2: x2, y2: y2, color });
+                    }
+                }
+                start_angle += sweep;
+            }
+        });
+    f.render_widget(canvas, bottom_chunks[0]);
+
+    // Legend for skills
+    let mut legend_text = vec![Line::from("Top 5 Skills:".bold().fg(theme.primary))];
+    for (i, (skill, count)) in top_skills.iter().enumerate() {
+        let color = colors[i % colors.len()];
+        let percentage = (*count as f64 / total_top_skills as f64) * 100.0;
+        legend_text.push(Line::from(vec![
+            " ■ ".fg(color),
+            format!("{}: ", skill).into(),
+            format!("{:.1}%", percentage).bold().fg(color),
         ]));
     }
 
-    let p = Paragraph::new(stats_text).block(
-        Block::default()
-            .borders(Borders::ALL)
-            .border_style(Style::default().fg(theme.border))
-            .title(" Performance Analytics "),
-    );
-    f.render_widget(p, area);
-
-    let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
-        .begin_symbol(Some("↑"))
-        .end_symbol(Some("↓"));
-
-    let mut scrollbar_state = ScrollbarState::new(1).position(0);
-
-    f.render_stateful_widget(
-        scrollbar,
-        area.inner(&ratatui::layout::Margin {
-            vertical: 1,
-            horizontal: 0,
-        }),
-        &mut scrollbar_state,
-    );
+    let legend = Paragraph::new(legend_text)
+        .block(Block::default().borders(Borders::ALL).title(" Legend "))
+        .wrap(Wrap { trim: true });
+    f.render_widget(legend, bottom_chunks[1]);
 }
 
 fn draw_settings(f: &mut Frame, app: &App, area: Rect) {

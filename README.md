@@ -15,12 +15,14 @@ A powerful, high-performance Terminal User Interface (TUI) to track your accompl
 
 - **Tabbed Navigation**: Easily switch between List, Add, Stats, and Settings.
 - **Professional Terminology**: Focused on industry-standard terms: Accomplishments, Actions, Impact, and Evidence.
-- **AI-Powered Summaries**: Automatically generate concise summaries of your achievements (requires setup).
+- **AI-Powered Summaries**: Automatically generate concise summaries using **DeepSeek** or **Ollama** (locally hosted).
+- **Advanced Performance Analytics**:
+    - **Category Distribution**: Bar charts showing focus areas.
+    - **Progress Over Time**: Monthly activity line graphs.
+    - **Skill Distribution**: Visual breakdown of your top skills.
+- **Custom Themes & Immersive Backgrounds**: Choose from 8 vibrant themes with matching terminal backgrounds.
 - **Details View**: Deep-dive into any entry with a focused modal view.
-- **Persistent Storage**: Uses SQLite for robust data management.
-- **Custom Themes**: Choose from `Default`, `Matrix`, `Nord`, `Sunset`, and `Dracula`.
-- **Impact Analytics**: Visualize your contribution distribution across categories.
-- **Optimized Performance**: Zero-lag typing with an ultra-lightweight rendering engine.
+- **Persistent Storage**: Robust SQLite-backed data management.
 
 ---
 
@@ -28,6 +30,7 @@ A powerful, high-performance Terminal User Interface (TUI) to track your accompl
 
 ### Prerequisites
 - [Rust & Cargo](https://rustup.rs/)
+- (Optional) [Ollama](https://ollama.com/) for local AI generation.
 
 ### Build & Run
 ```bash
@@ -56,17 +59,44 @@ cargo build --release
 - `Enter`: View full details modal.
 - `e`: Edit selected entry.
 - `x`: Remove selected entry.
+- `Shift + x`: Export entries to `brag_export.json`.
+- `Shift + m`: Import entries from `brag_export.json`.
 
 ### Add Tab (`2`)
 - `i`: Start editing fields.
 - `Enter`: Move to the next field / Save entry.
 - `Esc`: Cancel editing and return to Normal mode.
-- `Ctrl + g`: Generate AI Summary (while in Insert mode).
+- `g`: Generate AI Summary (Normal mode).
+- `Ctrl + g`: Generate AI Summary (Editing mode).
+
+### Stats Tab (`3`)
+
+The Stats tab provides a comprehensive overview of your professional trajectory:
+
+- **Categories Distribution**: A bar chart reflecting the volume of work across different pillars (e.g., Coding, Mentorship, Architecture).
+- **Progress Over Time**: A monthly activity graph to track your consistency and "brag" density.
+- **Skill Mastery**: A custom-drawn skill distribution chart highlighting your top 5 most utilized skills, along with a detailed percentage legend.
+
+---
 
 ### Settings Tab (`4`)
-- `j` / `Down`: Select theme.
-- `k` / `Up`: Select theme.
-- `Enter`: Apply and save theme.
+- `Tab`: Switch between **Theme** and **AI Settings** sub-tabs.
+- **Theme Selection**:
+    - `j` / `k`: Navigate themes.
+    - `Enter`: Apply and save theme.
+- **AI Settings**:
+    - `Enter`: Edit setting.
+    - `Esc`: Stop editing / Discard changes.
+    - (Edit Mode) `Enter`: Save setting and exit edit mode.
+
+---
+
+## AI Configuration
+
+The application supports two AI providers for summary generation:
+
+1. **DeepSeek**: Requires an API key in your `.env` or via Settings.
+2. **Ollama**: Run models locally (default: `llama3`). Ensure Ollama is running at `http://localhost:11434`.
 
 ---
 
@@ -76,9 +106,12 @@ cargo build --release
 | :--- | :--- |
 | **Default** | Clean and high-contrast. |
 | **Matrix** | Classic terminal green. |
-| **Nord** | Cold, pastel arctic colors. |
+| **Nord** | Cold, pastel arctic colors with Nord background. |
 | **Sunset** | Warm gradients of orange and pink. |
 | **Dracula** | The legendary dark theme. |
+| **Cyberpunk** | High-contrast neon pink and cyan. |
+| **Forest** | Calming earthy greens and sage. |
+| **Synthwave** | Retro-futuristic purple and pink. |
 
 ---
 
